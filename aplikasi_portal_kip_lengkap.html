@@ -1,0 +1,1403 @@
+<!DOCTYPE html>
+<html lang="id" class="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Aplikasi Portal KIP</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    
+    <!-- TAMBAHKAN KONFIGURASI BABEL INI -->
+    <script>
+        Babel.registerPreset('react-classic', {
+            presets: [
+                [Babel.availablePresets['react'], { runtime: 'classic' }]
+            ]
+        });
+    </script>
+    <!-- AKHIR KONFIGURASI BABEL -->
+
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: 'Inter', sans-serif; -webkit-tap-highlight-color: transparent; }
+        .glass { background: rgba(255, 255, 255, 0.85); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border-bottom: 1px solid rgba(255, 255, 255, 0.3); }
+        .dark .glass { background: rgba(15, 23, 42, 0.85); border-bottom: 1px solid rgba(255, 255, 255, 0.05); }
+        .hide-scrollbar::-webkit-scrollbar { display: none; }
+        .hide-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+        .fade-in { animation: fadeIn 0.4s ease-out forwards; }
+        .slide-up { animation: slideUp 0.4s ease-out forwards; }
+        .slide-down { animation: slideDown 0.3s ease-out forwards; }
+        @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+        @keyframes slideUp { from { opacity: 0; transform: translateY(15px); } to { opacity: 1; transform: translateY(0); } }
+        @keyframes slideDown { from { opacity: 0; transform: translateY(-15px); } to { opacity: 1; transform: translateY(0); } }
+        .loader { border-top-color: #2563eb; border-radius: 50%; animation: spin 1s linear infinite; }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+    </style>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: { extend: { colors: { brand: { 50: '#eff6ff', 100: '#dbeafe', 500: '#3b82f6', 600: '#2563eb', 700: '#1d4ed8', 900: '#1e3a8a' } } } }
+        }
+    </script>
+</head>
+<body class="bg-slate-50 text-slate-800 dark:bg-slate-900 dark:text-slate-100 transition-colors duration-300">
+    <div id="root"></div>
+    <div id="toast-container" class="fixed top-5 right-5 z-[9999] flex flex-col gap-3 pointer-events-none"></div>
+
+    <!-- UBAH ATRIBUT SCRIPT INI MENJADI SEPERTI BERIKUT -->
+    <script type="text/babel" data-presets="env,react-classic">
+        // ===============================================
+        // KONFIGURASI URL BACKEND GOOGLE APPS SCRIPT
+        // ===============================================
+        const GAS_WEB_APP_URL = 'https://script.google.com/macros/s/AKfycbwgUOUlBLALcH890dOJChzXi6za1W00yzkLjtJM8sKuPpCYYBIzoWTRv6FFUVzKzvdq/exec';
+
+        const { useState, useEffect, useRef } = React;
+
+        const formatImgUrl = (url) => {
+            if (!url) return '';
+            if (url.startsWith('data:')) return url; 
+            let id = '';
+            const driveMatch = url.match(/\/d\/(.+?)\//);
+            if (driveMatch && driveMatch[1]) id = driveMatch[1];
+            else {
+                const openMatch = url.match(/id=([a-zA-Z0-9_-]+)/);
+                if (url.includes('drive.google.com') && openMatch && openMatch[1]) id = openMatch[1];
+            }
+            if (id) return `https://drive.google.com/thumbnail?id=${id}&sz=w1000`;
+            return url;
+        };
+
+        const formatPdfUrl = (url) => {
+            if (!url) return '';
+            const driveMatch = url.match(/\/d\/(.+?)\//);
+            if (driveMatch && driveMatch[1]) {
+                return `https://drive.google.com/file/d/${driveMatch[1]}/preview`;
+            }
+            if (url.includes('/view')) {
+                return url.replace(/\/view(\?.*)?$/, '/preview');
+            }
+            return url;
+        };
+
+        window.addToast = (message, type = 'info') => {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+            const colors = {
+                success: 'bg-emerald-50 text-emerald-800 border-emerald-200 dark:bg-emerald-900/80 dark:text-emerald-100 dark:border-emerald-800',
+                error: 'bg-red-50 text-red-800 border-red-200 dark:bg-red-900/80 dark:text-red-100 dark:border-red-800',
+                info: 'bg-blue-50 text-blue-800 border-blue-200 dark:bg-blue-900/80 dark:text-blue-100 dark:border-blue-800'
+            };
+            const icons = {
+                success: '<svg class="w-5 h-5 text-emerald-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path></svg>',
+                error: '<svg class="w-5 h-5 text-red-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>',
+                info: '<svg class="w-5 h-5 text-blue-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>'
+            };
+            toast.className = `toast-enter flex items-center gap-3 px-4 py-3 rounded-xl border shadow-lg pointer-events-auto backdrop-blur-md ${colors[type]}`;
+            toast.innerHTML = `${icons[type]} <span class="text-sm font-medium">${message}</span>`;
+            container.appendChild(toast);
+            setTimeout(() => {
+                toast.style.opacity = '0';
+                toast.style.transform = 'translateX(100%)';
+                toast.style.transition = 'all 0.3s ease';
+                setTimeout(() => toast.remove(), 300);
+            }, 3000);
+        };
+
+        let mockData = {
+            mhs: [
+                { NIM: '2021001', 'Nama Lengkap': 'Budi Santoso', Tahun: '2026', Prodi: 'Sistem Informasi', Prodi2: 'Manajemen Bisnis', Fakultas: 'Ilmu Komputer', Status: 'Revisi', Catatan: 'Mohon perbaiki pas foto menggunakan latar belakang merah.', File: '', Email: 'budi@kampus.ac.id', Jenis_Kelamin: 'Laki-laki', No_WhatsApp: '08123456', Alamat: 'Jl. Merdeka No.1', photo: '' }
+            ],
+            users: [
+                { username: 'admin', role: 'admin', nama: 'Administrator', password: '123', photo: '' },
+                { username: 'verif', role: 'verifikator', nama: 'Verifikator 1', password: '123', photo: '' }
+            ],
+            history: [],
+            riwayatMhs: [],
+            settings: { title: 'PORTAL KIP (DEMO)', logoUrl: '', driveUrl: '#', link_drive: '', form_nama: 'true', form_email: 'true', form_no_hp: 'true', form_jk: 'true', form_file: 'true', form_alamat: 'true', show_prodi1: 'true', show_prodi2: 'true', portal_status: 'open', use_schedule: 'false', schedule_start: '', schedule_end: '', use_semester_history: 'true', current_semester: 'Ganjil 2026/2027' }
+        };
+
+        const mockAPI = async (action, payload) => {
+            await new Promise(r => setTimeout(r, 600)); 
+            
+            if (action === 'getInit') return { status: 'success', data: mockData.settings };
+            
+            if (action === 'login') {
+                const mhs = mockData.mhs.find(m => String(m.NIM) === String(payload.username) || m['Nama Lengkap'].toLowerCase() === String(payload.username).toLowerCase());
+                if (mhs && !payload.password) return { status: 'success', data: { role: 'mahasiswa', nim: mhs.NIM, nama: mhs['Nama Lengkap'], tahun: mhs.Tahun, prodi: mhs.Prodi, prodi2: mhs.Prodi2, fakultas: mhs.Fakultas, status: mhs.Status, catatan: mhs.Catatan, file: mhs.File, email: mhs.Email, jk: mhs.Jenis_Kelamin, no_hp: mhs.No_WhatsApp, alamat: mhs.Alamat, photo: mhs.photo } };
+                
+                const user = mockData.users.find(u => String(u.username) === String(payload.username));
+                if (user && !payload.password) return { status: 'require_password', role: user.role };
+                if (user && String(user.password) === String(payload.password)) return { status: 'success', data: { username: user.username, role: user.role, nama: user.nama, photo: user.photo } };
+                
+                throw new Error("Username atau kata sandi salah");
+            }
+            
+            if (action === 'getMahasiswa') return { status: 'success', data: mockData.mhs };
+            if (action === 'getUsers') return { status: 'success', data: mockData.users };
+            if (action === 'getExportHistory') return { status: 'success', data: mockData.history };
+            
+            if (action === 'getHistoryMhs') {
+                const hist = mockData.riwayatMhs.filter(r => String(r.NIM) === String(payload.nim)).sort((a,b) => new Date(b.tanggal) - new Date(a.tanggal));
+                return { status: 'success', data: hist };
+            }
+
+            if (action === 'logExport') {
+                const timestamp = new Date().toLocaleString('id-ID');
+                mockData.history.unshift({ tanggal: timestamp, username: payload.username, nama: payload.nama, role: payload.role, count: payload.count });
+                return { status: 'success' };
+            }
+            
+            if (action === 'uploadMedia' || action === 'uploadBerkas') {
+                const url = payload.base64Data || 'https://dummyimage.com/150x150/2563eb/ffffff.png&text=Demo';
+                if(action === 'uploadBerkas') {
+                    let semText = "-";
+                    if (mockData.settings.use_semester_history === 'true') semText = mockData.settings.current_semester;
+                    mockData.riwayatMhs.unshift({ tanggal: new Date().toLocaleString('id-ID'), NIM: payload.nim, aksi: 'Mengunggah Berkas Baru', catatan: '-', file: url, operator: 'Mahasiswa Ybs', semester: semText });
+                }
+                return { status: 'success', url: url, fileUrl: url };
+            }
+            
+            if (action === 'bulkDeleteMahasiswa') {
+                const nimsToDelete = payload.nims.map(String);
+                mockData.mhs = mockData.mhs.filter(m => !nimsToDelete.includes(String(m.NIM)));
+                return { status: 'success' };
+            }
+            if (action === 'deleteUser') {
+                mockData.users = mockData.users.filter(u => String(u.username) !== String(payload.username));
+                return { status: 'success' };
+            }
+            if (action === 'saveUser') {
+                if (payload.isEdit) {
+                    const idx = mockData.users.findIndex(u => String(u.username) === String(payload.oldUsername || payload.username));
+                    if (idx > -1) {
+                        mockData.users[idx].username = payload.username; mockData.users[idx].nama = payload.nama; mockData.users[idx].role = payload.role;
+                        if (payload.password) mockData.users[idx].password = payload.password;
+                    }
+                } else { mockData.users.push({ username: payload.username, role: payload.role, nama: payload.nama, password: payload.password, photo: '' }); }
+                return { status: 'success' };
+            }
+            if (action === 'saveMahasiswa') {
+                if (payload.isEdit) {
+                    const idx = mockData.mhs.findIndex(m => String(m.NIM) === String(payload.nim));
+                    if (idx > -1) {
+                        const oldStatus = mockData.mhs[idx].Status;
+                        if (payload.status) mockData.mhs[idx].Status = payload.status;
+                        if (payload.nama) mockData.mhs[idx]['Nama Lengkap'] = payload.nama;
+                        if (payload.prodi !== undefined) mockData.mhs[idx].Prodi = payload.prodi;
+                        if (payload.prodi2 !== undefined) mockData.mhs[idx].Prodi2 = payload.prodi2;
+                        if (payload.fakultas !== undefined) mockData.mhs[idx].Fakultas = payload.fakultas;
+                        if (payload.tahun !== undefined) mockData.mhs[idx].Tahun = payload.tahun;
+                        if (payload.catatan !== undefined) mockData.mhs[idx].Catatan = payload.catatan;
+                        
+                        if(oldStatus !== payload.status || payload.catatan) {
+                            let semText = "-";
+                            if (mockData.settings.use_semester_history === 'true') semText = mockData.settings.current_semester;
+                            mockData.riwayatMhs.unshift({ tanggal: new Date().toLocaleString('id-ID'), NIM: payload.nim, aksi: 'Perubahan Status: ' + payload.status, catatan: payload.catatan || '-', file: '', operator: payload.operator, semester: semText });
+                        }
+                    }
+                } else { 
+                    mockData.mhs.push({ NIM: payload.nim, 'Nama Lengkap': payload.nama, Tahun: payload.tahun, Prodi: payload.prodi, Prodi2: payload.prodi2, Fakultas: payload.fakultas, Status: 'Pending', Catatan: '' }); 
+                }
+                return { status: 'success' };
+            }
+            if (action === 'saveSettings') {
+                Object.keys(payload).forEach(k => { if(k !== 'action') mockData.settings[k] = payload[k]; });
+                return { status: 'success' };
+            }
+            if (action === 'updateProfile') {
+                const idx = mockData.users.findIndex(u => String(u.username) === String(payload.username));
+                if (idx > -1) {
+                    if(payload.nama) mockData.users[idx].nama = payload.nama;
+                    if(payload.password) mockData.users[idx].password = payload.password;
+                    if(payload.photo) mockData.users[idx].photo = payload.photo;
+                }
+                return { status: 'success' };
+            }
+
+            return { status: 'success' };
+        };
+
+        const callAPI = async (action, payload = {}) => {
+            if (typeof google !== 'undefined' && google.script && google.script.run) {
+                return new Promise((resolve, reject) => {
+                    google.script.run.withSuccessHandler(res => {
+                        try {
+                            const result = JSON.parse(res);
+                            if (result.status === 'error') reject(new Error(result.message));
+                            else resolve(result);
+                        } catch (e) { resolve(res); }
+                    }).withFailureHandler(err => reject(err)).handleAPIRequest(JSON.stringify({ action, ...payload }));
+                });
+            }
+            try {
+                if (GAS_WEB_APP_URL.includes('MASUKKAN_ID_DEPLOY_ANDA')) { console.warn("Mode Demo Aktif"); return mockAPI(action, payload); }
+                const response = await fetch(GAS_WEB_APP_URL, { method: 'POST', body: JSON.stringify({ action, ...payload }), redirect: "follow" });
+                const result = await response.json();
+                if(result.status === 'error') throw new Error(result.message);
+                return result;
+            } catch (error) { window.addToast(error.message || "Gagal terhubung ke server.", "error"); throw error; }
+        };
+
+        const Icon = ({ name, className }) => {
+            const spanRef = useRef(null);
+            useEffect(() => {
+                if (spanRef.current) {
+                    spanRef.current.innerHTML = `<i data-lucide="${name}" class="${className || ''}"></i>`;
+                    lucide.createIcons({ root: spanRef.current });
+                }
+            }, [name, className]);
+            return <span ref={spanRef} className="inline-flex items-center justify-center"></span>;
+        };
+
+        const FullPageLoader = () => (
+            <div className="fixed inset-0 bg-slate-50/80 dark:bg-slate-900/80 backdrop-blur-sm z-[9999] flex flex-col items-center justify-center">
+                <div className="loader w-12 h-12 border-4 mb-4"></div>
+                <p className="text-slate-600 dark:text-slate-300 font-medium animate-pulse">Memproses...</p>
+            </div>
+        );
+
+        const MultiSelectDropdown = ({ title, options, selected, onChange }) => {
+            const [isOpen, setIsOpen] = useState(false);
+            const dropdownRef = useRef(null);
+            useEffect(() => {
+                const handleClickOutside = (e) => { if (dropdownRef.current && !dropdownRef.current.contains(e.target)) setIsOpen(false); };
+                document.addEventListener("mousedown", handleClickOutside);
+                return () => document.removeEventListener("mousedown", handleClickOutside);
+            }, []);
+            const toggle = (opt) => { if(selected.includes(opt)) onChange(selected.filter(x => x !== opt)); else onChange([...selected, opt]); };
+            return (
+                <div className="relative" ref={dropdownRef}>
+                    <button type="button" onClick={() => setIsOpen(!isOpen)} className="p-2 bg-slate-50 dark:bg-slate-900 border dark:border-slate-700 rounded-xl text-sm outline-none flex items-center gap-2 min-w-[150px] justify-between transition-colors hover:bg-slate-100 dark:hover:bg-slate-800">
+                        <span className="truncate max-w-[120px] text-left">{selected.length === 0 ? `Semua ${title}` : `${selected.length} ${title} Dipilih`}</span>
+                        <Icon name="chevron-down" className="w-4 h-4 text-slate-400 shrink-0" />
+                    </button>
+                    {isOpen && (
+                        <div className="absolute top-full mt-2 left-0 w-64 bg-white dark:bg-slate-800 shadow-xl rounded-xl border dark:border-slate-700 p-2 z-[60] max-h-64 overflow-y-auto">
+                            <label className="flex items-center gap-3 p-2 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-lg cursor-pointer border-b dark:border-slate-700 mb-1">
+                                <input type="checkbox" checked={selected.length === 0} onChange={() => onChange([])} className="rounded border-slate-300 w-4 h-4 text-brand-600 cursor-pointer" />
+                                <span className="text-sm font-semibold">Semua {title}</span>
+                            </label>
+                            {options.map(opt => (
+                                <label key={opt} className="flex items-center gap-3 p-2 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-lg cursor-pointer">
+                                    <input type="checkbox" checked={selected.includes(opt)} onChange={() => toggle(opt)} className="rounded border-slate-300 w-4 h-4 text-brand-600 cursor-pointer" />
+                                    <span className="text-sm">{opt}</span>
+                                </label>
+                            ))}
+                        </div>
+                    )}
+                </div>
+            );
+        };
+
+        const DashboardLayout = ({ user, activeTab, setActiveTab, onLogout, toggleTheme, isDark, appSettings, children }) => {
+            const [sidebarOpen, setSidebarOpen] = useState(false);
+            
+            let menus = [];
+            if(user.role === 'mahasiswa') {
+                menus = [
+                    {id: 'profil', label: 'Profil & Berkas', icon: 'user'},
+                    {id: 'riwayat_mhs', label: 'Riwayat Pelaporan', icon: 'clock'}
+                ];
+            } else {
+                menus = [
+                    {id: 'laporan', label: 'Dashboard Laporan', icon: 'pie-chart'},
+                    {id: 'mahasiswa', label: 'Data Mahasiswa', icon: 'users'},
+                    ...(user.role === 'admin' ? [
+                        {id: 'users', label: 'Manajemen User', icon: 'user-cog'},
+                        {id: 'riwayat', label: 'Riwayat Ekspor', icon: 'history'}
+                    ] : []),
+                    {id: 'drive', label: 'Penyimpanan Berkas', icon: 'folder', isExternal: true, url: appSettings.link_drive || appSettings.driveUrl || '#'},
+                    {id: 'settings', label: 'Pengaturan Sistem', icon: 'settings-2'}
+                ];
+            }
+
+            return (
+                <div className="min-h-screen bg-slate-50 dark:bg-slate-900 transition-colors duration-300 flex text-slate-800 dark:text-slate-100">
+                    {sidebarOpen && <div className="fixed inset-0 bg-slate-900/50 z-30 md:hidden backdrop-blur-sm" onClick={() => setSidebarOpen(false)}></div>}
+                    <aside className={`fixed inset-y-0 left-0 z-40 w-64 bg-white dark:bg-slate-950 border-r border-slate-200 dark:border-slate-800 transform transition-transform duration-300 ease-in-out ${sidebarOpen ? 'translate-x-0' : '-translate-x-full'} md:translate-x-0 flex flex-col`}>
+                        <div className="p-5 flex items-center gap-3 mb-2 border-b border-slate-100 dark:border-slate-800">
+                            {appSettings?.logoUrl ? (
+                                <img src={formatImgUrl(appSettings.logoUrl)} alt="Logo" className="w-10 h-10 object-contain rounded-xl shadow-sm" onError={(e) => { e.target.onerror = null; e.target.src = 'https://dummyimage.com/100x100/e2e8f0/64748b.png&text=Error'; }} />
+                            ) : (
+                                <div className="w-10 h-10 bg-gradient-to-br from-brand-500 to-brand-700 rounded-xl flex items-center justify-center text-white shadow-lg shrink-0"><Icon name="graduation-cap" className="w-6 h-6" /></div>
+                            )}
+                            <h1 className="text-lg font-bold truncate">{appSettings?.title || 'PORTAL KIP'}</h1>
+                        </div>
+                        
+                        <nav className="flex-1 px-4 py-4 space-y-1.5 overflow-y-auto hide-scrollbar">
+                            <p className="px-3 text-xs font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider mb-3">Menu Navigasi</p>
+                            {menus.map(m => (
+                                m.isExternal ? (
+                                    <a key={m.id} href={m.url} target="_blank" rel="noreferrer" className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl font-medium transition-colors text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-slate-100">
+                                        <Icon name={m.icon} className="w-5 h-5" /> {m.label} <Icon name="external-link" className="w-3.5 h-3.5 ml-auto opacity-50"/>
+                                    </a>
+                                ) : (
+                                    <button key={m.id} onClick={() => { setActiveTab(m.id); setSidebarOpen(false); }} className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl font-medium transition-colors ${activeTab === m.id ? 'bg-brand-50 text-brand-700 dark:bg-brand-900/30 dark:text-brand-400' : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-slate-100'}`}>
+                                        <Icon name={m.icon} className="w-5 h-5" /> {m.label}
+                                    </button>
+                                )
+                            ))}
+                        </nav>
+                        
+                        <div className="p-5 border-t border-slate-100 dark:border-slate-800 mt-auto bg-slate-50/50 dark:bg-slate-900/50">
+                            <div className="flex items-center gap-3 mb-4">
+                                {user.photo ? (
+                                    <img src={formatImgUrl(user.photo)} alt="Profile" className="w-10 h-10 rounded-full object-cover border border-slate-200 shadow-sm" onError={(e) => { e.target.onerror = null; e.target.src = 'https://dummyimage.com/100x100/e2e8f0/64748b.png&text=User'; }} />
+                                ) : (
+                                    <div className="w-10 h-10 rounded-full bg-slate-200 dark:bg-slate-700 flex items-center justify-center font-bold text-brand-600 dark:text-brand-400">{user.nama.charAt(0)}</div>
+                                )}
+                                <div className="overflow-hidden"><p className="text-sm font-semibold truncate">{user.nama}</p><p className="text-xs text-slate-500 capitalize">{user.role}</p></div>
+                            </div>
+                            <button onClick={onLogout} className="w-full flex items-center justify-center gap-2 px-4 py-2 text-sm text-red-600 bg-red-50 hover:bg-red-100 dark:bg-red-900/20 dark:text-red-400 dark:hover:bg-red-900/40 rounded-xl font-semibold transition-colors"><Icon name="log-out" className="w-4 h-4" /> Keluar Akun</button>
+                        </div>
+                    </aside>
+                    <main className="flex-1 flex flex-col min-w-0 md:ml-64">
+                        <header className="sticky top-0 z-20 glass px-6 py-4 flex justify-between items-center">
+                            <div className="flex items-center gap-3">
+                                <button onClick={() => setSidebarOpen(true)} className="md:hidden p-2 -ml-2 text-slate-500"><Icon name="menu" className="w-6 h-6" /></button>
+                                <h2 className="text-xl font-bold hidden sm:block capitalize">{activeTab.replace('_', ' ')}</h2>
+                            </div>
+                            <div className="flex items-center gap-4">
+                                <span className="text-xs font-semibold px-3 py-1.5 bg-slate-200 dark:bg-slate-700 rounded-full hidden md:inline-block">Akses {user.role}</span>
+                                <button onClick={toggleTheme} className="p-2.5 rounded-full bg-slate-200/50 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors"><Icon name={isDark ? "sun" : "moon"} className="w-5 h-5" /></button>
+                            </div>
+                        </header>
+                        <div className="p-4 md:p-8 max-w-7xl mx-auto w-full">{children}</div>
+                    </main>
+                </div>
+            );
+        };
+
+        const MahasiswaView = ({ user, formSettings, appSettings, activeTab, setUser }) => {
+            const [file, setFile] = useState(null);
+            const [isUploading, setIsUploading] = useState(false);
+            const [isSaving, setIsSaving] = useState(false);
+            const [historyData, setHistoryData] = useState([]);
+            const [isFetchingHist, setIsFetchingHist] = useState(false);
+            const [previewUrl, setPreviewUrl] = useState(null);
+            const [formData, setFormData] = useState({ 
+                nama: user.nama || '', email: user.email || '', no_hp: user.no_hp || '', jk: user.jk || '', alamat: user.alamat || '', photo: user.photo || '' 
+            });
+
+            // Handle Esc key to close preview modal
+            useEffect(() => {
+                const handleKeyDown = (e) => {
+                    if (e.key === 'Escape' && previewUrl) {
+                        setPreviewUrl(null);
+                    }
+                };
+                window.addEventListener('keydown', handleKeyDown);
+                return () => window.removeEventListener('keydown', handleKeyDown);
+            }, [previewUrl]);
+
+            // Logika Penjadwalan & Akses Kontrol
+            let isAccessOpen = true;
+            let accessMessage = "";
+            if (appSettings.portal_status === 'closed') {
+                isAccessOpen = false;
+                accessMessage = "Sistem Portal saat ini sedang DITUTUP oleh Administrator.";
+            } else if (appSettings.use_schedule === 'true') {
+                const now = new Date();
+                const start = new Date(appSettings.schedule_start);
+                const end = new Date(appSettings.schedule_end);
+                end.setHours(23, 59, 59);
+                if (appSettings.schedule_start && now < start) {
+                    isAccessOpen = false;
+                    accessMessage = `Portal belum dibuka. Jadwal pelaporan dimulai pada: ${start.toLocaleDateString('id-ID')}`;
+                } else if (appSettings.schedule_end && now > end) {
+                    isAccessOpen = false;
+                    accessMessage = `Waktu pelaporan telah HABIS. Batas akhir pelaporan adalah: ${end.toLocaleDateString('id-ID')}`;
+                }
+            }
+
+            useEffect(() => {
+                if (activeTab === 'riwayat_mhs') {
+                    setIsFetchingHist(true);
+                    callAPI('getHistoryMhs', { nim: String(user.nim) })
+                        .then(res => setHistoryData(res.data || []))
+                        .catch(() => {})
+                        .finally(() => setIsFetchingHist(false));
+                }
+            }, [activeTab]);
+
+            const handlePhotoUpload = async (e) => {
+                if(!isAccessOpen) return window.addToast("Akses ditutup", "error");
+                const pFile = e.target.files[0];
+                if(!pFile) return;
+                const reader = new FileReader();
+                reader.onload = async () => {
+                    const base64Image = reader.result;
+                    setFormData({...formData, photo: base64Image});
+                    setUser({...user, photo: base64Image});
+                    setIsSaving(true);
+                    try {
+                        const res = await callAPI('uploadMedia', { fileName: pFile.name, mimeType: pFile.type, base64Data: base64Image, type: 'photo', nim: String(user.nim), nama: user.nama, tahun: user.tahun });
+                        await callAPI('updateProfilMhs', { nim: String(user.nim), photo: res.url });
+                        window.addToast("Foto berhasil diunggah!", "success");
+                    } catch(e) { window.addToast("Gagal menyimpan foto.", "error"); } finally { setIsSaving(false); }
+                };
+                reader.readAsDataURL(pFile);
+            };
+
+            const handleUpload = async (e) => {
+                e.preventDefault();
+                if(!isAccessOpen) return window.addToast("Akses ditutup", "error");
+                if(!file) return window.addToast("Pilih file PDF", "error");
+                setIsUploading(true);
+                const reader = new FileReader();
+                reader.onload = async () => {
+                    try {
+                        const res = await callAPI('uploadBerkas', { nim: String(user.nim), nama: user.nama, tahun: user.tahun, fileName: file.name, mimeType: file.type, base64Data: reader.result });
+                        window.addToast("Berkas diunggah!", "success");
+                        setUser({...user, file: res.fileUrl, status: 'Pending'});
+                        setFile(null);
+                    } catch(err) {} finally { setIsUploading(false); }
+                };
+                reader.readAsDataURL(file);
+            };
+
+            const handleSaveProfile = async () => {
+                if(!isAccessOpen) return window.addToast("Akses ditutup", "error");
+                if(formSettings.form_nama === 'true' && !formData.nama) return window.addToast("Nama Wajib diisi", "error");
+                if(formSettings.form_email === 'true' && !formData.email) return window.addToast("Email Wajib diisi", "error");
+                if(formSettings.form_no_hp === 'true' && !formData.no_hp) return window.addToast("No HP Wajib diisi", "error");
+                if(formSettings.form_jk === 'true' && !formData.jk) return window.addToast("Jenis Kelamin Wajib diisi", "error");
+                if(formSettings.form_alamat === 'true' && !formData.alamat) return window.addToast("Alamat Wajib diisi", "error");
+                
+                setIsSaving(true);
+                try {
+                    await callAPI('updateProfilMhs', { nim: String(user.nim), ...formData });
+                    setUser({...user, ...formData});
+                    window.addToast("Profil diperbarui", "success");
+                } catch (e) {} finally { setIsSaving(false); }
+            };
+
+            return (
+                <div className="space-y-6 slide-up">
+                    {!isAccessOpen && (
+                        <div className="bg-red-50 dark:bg-red-900/20 border-l-4 border-red-500 p-5 rounded-r-2xl shadow-sm flex items-start gap-4 mb-4">
+                            <Icon name="lock" className="w-6 h-6 text-red-500 shrink-0 mt-0.5" />
+                            <div>
+                                <h3 className="font-bold text-red-800 dark:text-red-300">Akses Formulir Terkunci</h3>
+                                <p className="text-red-700 dark:text-red-400 mt-1">{accessMessage}</p>
+                            </div>
+                        </div>
+                    )}
+
+                    {user.status === 'Revisi' && user.catatan && (
+                        <div className="bg-amber-50 dark:bg-amber-900/20 border-l-4 border-amber-500 p-5 rounded-r-2xl shadow-sm flex items-start gap-4 mb-4">
+                            <Icon name="alert-circle" className="w-6 h-6 text-amber-500 shrink-0 mt-0.5" />
+                            <div>
+                                <h3 className="font-bold text-amber-800 dark:text-amber-300">Catatan Revisi dari Verifikator</h3>
+                                <p className="text-amber-700 dark:text-amber-400 mt-1 whitespace-pre-wrap">{user.catatan}</p>
+                            </div>
+                        </div>
+                    )}
+
+                    {activeTab === 'profil' && (
+                        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 fade-in">
+                            <div className="lg:col-span-2 bg-white dark:bg-slate-800 rounded-3xl p-6 shadow-sm border border-slate-100 dark:border-slate-700 relative overflow-hidden">
+                                {!isAccessOpen && <div className="absolute inset-0 bg-slate-50/50 dark:bg-slate-900/50 z-10 pointer-events-auto cursor-not-allowed" title="Akses Ditutup"></div>}
+                                
+                                <div className="flex justify-between items-start mb-6 relative z-20">
+                                    <h3 className="text-lg font-bold flex items-center gap-2"><Icon name="user" className="text-brand-500 w-5 h-5" /> Data Mahasiswa</h3>
+                                    <div className="relative group cursor-pointer shadow-sm rounded-full">
+                                        {formData.photo ? <img src={formatImgUrl(formData.photo)} className="w-16 h-16 rounded-full object-cover border border-slate-200 dark:border-slate-700" onError={(e) => { e.target.onerror = null; e.target.src = 'https://dummyimage.com/150x150/e2e8f0/64748b.png&text=Foto'; }} /> : <div className="w-16 h-16 rounded-full bg-slate-100 dark:bg-slate-700 flex items-center justify-center text-xl font-bold">{formData.nama.charAt(0)}</div>}
+                                        <input type="file" accept="image/*" onChange={handlePhotoUpload} disabled={!isAccessOpen} className="absolute inset-0 opacity-0 cursor-pointer disabled:cursor-not-allowed" title="Ganti Foto" />
+                                        <div className="absolute inset-0 bg-black/50 rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none"><Icon name="camera" className="text-white w-5 h-5"/></div>
+                                    </div>
+                                </div>
+                                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 relative z-20">
+                                    <div><label className="block text-sm mb-1 text-slate-500">Angkatan Tahun</label><input type="text" value={user.tahun || '-'} disabled className="w-full p-2.5 bg-slate-50 dark:bg-slate-900 border dark:border-slate-700 rounded-xl font-bold text-slate-500" /></div>
+                                    <div><label className="block text-sm mb-1 text-slate-500">NIM</label><input type="text" value={user.nim} disabled className="w-full p-2.5 bg-slate-50 dark:bg-slate-900 border dark:border-slate-700 rounded-xl font-bold text-slate-500" /></div>
+                                    <div className="md:col-span-2">
+                                        <label className="block text-sm mb-1 text-slate-500">Nama Lengkap {formSettings.form_nama==='true'&&'*'}</label>
+                                        <input type="text" value={formData.nama} disabled={!isAccessOpen} onChange={e=>setFormData({...formData, nama: e.target.value})} className="w-full p-2.5 bg-white dark:bg-slate-900 border dark:border-slate-700 rounded-xl outline-none" />
+                                    </div>
+                                    
+                                    {formSettings.show_prodi1 === 'true' && (
+                                        <div><label className="block text-sm mb-1 text-slate-500">Program Studi 1 (KIP)</label><input type="text" value={user.prodi || '-'} disabled className="w-full p-2.5 bg-slate-50 dark:bg-slate-900 border dark:border-slate-700 rounded-xl font-medium text-slate-600 dark:text-slate-400" /></div>
+                                    )}
+                                    {formSettings.show_prodi2 === 'true' && user.prodi2 && (
+                                        <div><label className="block text-sm mb-1 text-brand-600 font-medium">Program Studi 2 (Double Degree)</label><input type="text" value={user.prodi2} disabled className="w-full p-2.5 bg-brand-50/50 dark:bg-brand-900/10 border border-brand-100 dark:border-brand-900 rounded-xl font-medium text-brand-700 dark:text-brand-300" /></div>
+                                    )}
+
+                                    {formSettings.form_email === 'true' && (
+                                        <div><label className="block text-sm mb-1 text-slate-500">Email *</label><input type="email" value={formData.email} disabled={!isAccessOpen} onChange={e=>setFormData({...formData, email: e.target.value})} className="w-full p-2.5 bg-white dark:bg-slate-900 border dark:border-slate-700 rounded-xl outline-none" /></div>
+                                    )}
+                                    {formSettings.form_no_hp === 'true' && (
+                                        <div><label className="block text-sm mb-1 text-slate-500">No. HP *</label><input type="text" value={formData.no_hp} disabled={!isAccessOpen} onChange={e=>setFormData({...formData, no_hp: e.target.value})} className="w-full p-2.5 bg-white dark:bg-slate-900 border dark:border-slate-700 rounded-xl outline-none" /></div>
+                                    )}
+                                    {formSettings.form_jk === 'true' && (
+                                        <div>
+                                            <label className="block text-sm mb-1 text-slate-500">Jenis Kelamin *</label>
+                                            <select value={formData.jk} disabled={!isAccessOpen} onChange={e=>setFormData({...formData, jk: e.target.value})} className="w-full p-2.5 bg-white dark:bg-slate-900 border dark:border-slate-700 rounded-xl outline-none">
+                                                <option value="">Pilih...</option><option value="Laki-laki">Laki-laki</option><option value="Perempuan">Perempuan</option>
+                                            </select>
+                                        </div>
+                                    )}
+                                </div>
+                                {formSettings.form_alamat === 'true' && (
+                                    <div className="mt-4 relative z-20"><label className="block text-sm mb-1 text-slate-500">Alamat *</label><textarea rows="2" disabled={!isAccessOpen} value={formData.alamat} onChange={e=>setFormData({...formData, alamat: e.target.value})} className="w-full p-2.5 bg-white dark:bg-slate-900 border dark:border-slate-700 rounded-xl outline-none"></textarea></div>
+                                )}
+                                <div className="mt-6 flex justify-end relative z-20"><button onClick={handleSaveProfile} disabled={isSaving || !isAccessOpen} className="px-6 py-2.5 bg-brand-600 hover:bg-brand-700 text-white rounded-xl font-bold shadow-md disabled:opacity-50">{isSaving ? 'Menyimpan...' : 'Simpan Profil'}</button></div>
+                            </div>
+
+                            <div className="space-y-6">
+                                <div className="bg-white dark:bg-slate-800 rounded-3xl p-6 shadow-sm border border-slate-100 dark:border-slate-700 text-center">
+                                    <h3 className="text-sm text-slate-500 mb-2 uppercase font-bold tracking-wider">Status Berkas</h3>
+                                    <h2 className={`text-2xl font-black ${user.status==='Terverifikasi'?'text-green-500':user.status==='Revisi'?'text-red-500':'text-amber-500'}`}>{user.status || 'Belum Mengunggah'}</h2>
+                                </div>
+                                {formSettings.form_file === 'true' && isAccessOpen && (
+                                    <div className="bg-gradient-to-br from-slate-800 to-slate-900 rounded-3xl p-6 shadow-lg text-white fade-in">
+                                        <h3 className="font-bold mb-4 flex items-center gap-2"><Icon name="upload" className="w-5 h-5 text-brand-400" /> Lampirkan PDF</h3>
+                                        <form onSubmit={handleUpload}>
+                                            <input type="file" accept=".pdf" onChange={e=>setFile(e.target.files[0])} className="mb-5 text-sm w-full file:mr-4 file:py-2.5 file:px-4 file:rounded-xl file:border-0 file:bg-brand-500 file:text-white file:font-semibold hover:file:bg-brand-600 cursor-pointer" />
+                                            <button type="submit" disabled={!file || isUploading} className="w-full py-3 bg-brand-500 hover:bg-brand-600 text-white rounded-xl font-bold flex justify-center gap-2 disabled:opacity-50 transition-colors">
+                                                {isUploading ? 'Mengunggah...' : <><Icon name="send" className="w-5 h-5" /> Kirim Berkas</>}
+                                            </button>
+                                        </form>
+                                    </div>
+                                )}
+                            </div>
+                        </div>
+                    )}
+
+                    {activeTab === 'riwayat_mhs' && (
+                        <div className="bg-white dark:bg-slate-800 rounded-3xl shadow-sm border border-slate-100 dark:border-slate-700 p-6 fade-in">
+                            <h3 className="text-lg font-bold mb-6 flex items-center gap-2"><Icon name="clock" className="text-brand-500 w-5 h-5" /> Jejak Riwayat Proses</h3>
+                            {isFetchingHist ? (
+                                <div className="py-10 text-center text-slate-500"><div className="loader w-8 h-8 mx-auto mb-3"></div>Memuat Data...</div>
+                            ) : (
+                                <div className="space-y-4">
+                                    {historyData.map((h, i) => (
+                                        <div key={i} className="flex gap-4 p-4 rounded-2xl bg-slate-50 dark:bg-slate-900 border dark:border-slate-700">
+                                            <div className="w-10 h-10 rounded-full bg-brand-100 text-brand-600 dark:bg-brand-900/30 flex items-center justify-center shrink-0">
+                                                <Icon name={h.aksi.includes('Status') ? 'check-circle' : h.aksi.includes('Berkas') ? 'file-text' : 'info'} className="w-5 h-5"/>
+                                            </div>
+                                            <div className="flex-1">
+                                                <div className="flex justify-between items-start mb-1">
+                                                    <h4 className="font-bold text-slate-800 dark:text-white flex flex-wrap items-center gap-2">
+                                                        {h.aksi}
+                                                        {h.semester && h.semester !== '-' && <span className="text-[10px] bg-indigo-100 text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-300 px-2 py-0.5 rounded-md border border-indigo-200 dark:border-indigo-800">{h.semester}</span>}
+                                                    </h4>
+                                                    <span className="text-xs font-semibold text-slate-400 bg-white dark:bg-slate-800 px-2 py-1 rounded-lg border dark:border-slate-700">{h.tanggal}</span>
+                                                </div>
+                                                <p className="text-sm text-slate-600 dark:text-slate-400">Catatan: <span className="font-medium">{h.catatan || '-'}</span></p>
+                                                {h.file && (
+                                                    <button onClick={()=>setPreviewUrl(h.file)} className="mt-2 text-xs font-bold text-brand-600 bg-brand-50 hover:bg-brand-100 dark:bg-brand-900/30 dark:hover:bg-brand-900/50 px-3 py-1.5 rounded-lg flex items-center gap-1"><Icon name="eye" className="w-3 h-3"/> Lihat Berkas Terkait</button>
+                                                )}
+                                                <div className="mt-2 text-[10px] text-slate-400 uppercase tracking-widest font-bold">Oleh: {h.operator}</div>
+                                            </div>
+                                        </div>
+                                    ))}
+                                    {historyData.length === 0 && <div className="text-center py-8 text-slate-500 font-medium bg-slate-50 dark:bg-slate-900 rounded-2xl">Belum ada riwayat pelaporan.</div>}
+                                </div>
+                            )}
+                        </div>
+                    )}
+
+                    {previewUrl && (
+                        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/90 backdrop-blur-md">
+                            <div className="bg-white dark:bg-slate-900 p-4 rounded-3xl w-full max-w-5xl h-[90vh] flex flex-col shadow-2xl fade-in relative border border-slate-200 dark:border-slate-700">
+                                <div className="flex justify-between items-center mb-4 px-2 shrink-0">
+                                    <h3 className="font-bold text-xl flex items-center gap-2"><Icon name="file-text" className="text-brand-500"/> Peninjauan Dokumen</h3>
+                                    <div className="flex items-center gap-3">
+                                        <span className="text-xs text-slate-400 hidden sm:inline-block border px-2 py-1 rounded-md">Tekan <kbd className="font-mono font-bold">ESC</kbd> untuk menutup</span>
+                                        <button onClick={()=>setPreviewUrl(null)} className="p-2.5 bg-slate-100 dark:bg-slate-800 hover:bg-red-100 hover:text-red-600 dark:hover:bg-red-900/50 rounded-full transition-colors outline-none focus:ring-2 focus:ring-red-500" autoFocus><Icon name="x" className="w-5 h-5"/></button>
+                                    </div>
+                                </div>
+                                <div className="flex-1 bg-slate-100 dark:bg-slate-950 rounded-2xl overflow-hidden relative">
+                                    <iframe src={formatPdfUrl(previewUrl)} className="w-full h-full border-none"></iframe>
+                                </div>
+                            </div>
+                        </div>
+                    )}
+                </div>
+            );
+        };
+
+        const VerifikatorView = ({ user, activeTab, formSettings, setFormSettings, appSettings, setAppSettings, onUpdateUser }) => {
+            const [data, setData] = useState([]);
+            const [usersList, setUsersList] = useState([]);
+            const [historyData, setHistoryData] = useState([]);
+            const [isLoading, setIsLoading] = useState(true);
+            const [searchTerm, setSearchTerm] = useState('');
+            
+            const [selectedProdis, setSelectedProdis] = useState([]);
+            const [selectedJurusans, setSelectedJurusans] = useState([]);
+            const [selectedTahuns, setSelectedTahuns] = useState([]);
+            const [selectedNims, setSelectedNims] = useState([]);
+
+            const [showProdi1, setShowProdi1] = useState(formSettings.show_prodi1 === 'true');
+            const [showProdi2, setShowProdi2] = useState(formSettings.show_prodi2 === 'true');
+
+            const [previewUrl, setPreviewUrl] = useState(null);
+            const [showUserModal, setShowUserModal] = useState(false);
+            const [userForm, setUserForm] = useState({});
+            const [isEditUser, setIsEditUser] = useState(false);
+
+            const [showMhsModal, setShowMhsModal] = useState(false);
+            const [mhsForm, setMhsForm] = useState({});
+            const [isEditMhs, setIsEditMhs] = useState(false);
+            const [histMhsData, setHistMhsData] = useState([]); // Khusus riwayat modal mhs
+
+            const [myProfile, setMyProfile] = useState({ nama: user.nama, password: '', photo: user.photo || '' });
+            const [sysSettingsForm, setSysSettingsForm] = useState({ ...appSettings, ...formSettings });
+
+            // Handle Esc key to close preview and modals
+            useEffect(() => {
+                const handleKeyDown = (e) => {
+                    if (e.key === 'Escape') {
+                        if (previewUrl) setPreviewUrl(null);
+                        else if (showUserModal) setShowUserModal(false);
+                        else if (showMhsModal) setShowMhsModal(false);
+                    }
+                };
+                window.addEventListener('keydown', handleKeyDown);
+                return () => window.removeEventListener('keydown', handleKeyDown);
+            }, [previewUrl, showUserModal, showMhsModal]);
+
+            useEffect(() => { fetchData(); }, []);
+
+            const fetchData = async () => {
+                setIsLoading(true);
+                try {
+                    const resMhs = await callAPI('getMahasiswa');
+                    setData(resMhs.data);
+                    
+                    if(user.role === 'admin') {
+                        const resUsers = await callAPI('getUsers');
+                        const mappedUsers = resUsers.data.map(u => ({...u, nama: u.nama || u['nama lengkap']}));
+                        setUsersList(mappedUsers);
+                        
+                        const resHist = await callAPI('getExportHistory');
+                        setHistoryData(resHist.data || []);
+                    }
+                } catch(e) {} finally { setIsLoading(false); }
+            };
+
+            const tahunsArray = [...new Set(data.map(d => String(d.Tahun)).filter(Boolean))].sort((a,b)=>b-a);
+            const prodisArray = [...new Set(data.flatMap(d => [d.Prodi, d.Prodi2]).filter(Boolean))];
+            const jurusansArray = [...new Set(data.map(d => d.Fakultas).filter(Boolean))];
+
+            const filteredData = data.filter(item => {
+                const matchSearch = item.NIM?.toString().includes(searchTerm) || item['Nama Lengkap']?.toLowerCase().includes(searchTerm.toLowerCase());
+                const matchTahun = selectedTahuns.length === 0 || selectedTahuns.includes(String(item.Tahun));
+                const matchProdi = selectedProdis.length === 0 || selectedProdis.includes(item.Prodi) || selectedProdis.includes(item.Prodi2);
+                const matchJurusan = selectedJurusans.length === 0 || selectedJurusans.includes(item.Fakultas);
+                return matchSearch && matchTahun && matchProdi && matchJurusan;
+            });
+
+            const toggleSelectAll = (e) => {
+                if(e.target.checked) setSelectedNims(filteredData.map(d => String(d.NIM)));
+                else setSelectedNims([]);
+            };
+            const toggleSelect = (nim) => {
+                const nimStr = String(nim);
+                setSelectedNims(prev => prev.includes(nimStr) ? prev.filter(n => n !== nimStr) : [...prev, nimStr]);
+            };
+            const handleBulkDelete = async () => {
+                if(!confirm(`Yakin hapus ${selectedNims.length} data mahasiswa?`)) return;
+                setIsLoading(true);
+                try {
+                    await callAPI('bulkDeleteMahasiswa', { nims: selectedNims.map(String), operator: user.nama });
+                    window.addToast(`${selectedNims.length} data dihapus`, "success");
+                    setSelectedNims([]);
+                    await fetchData();
+                } catch(e) { window.addToast("Gagal menghapus data", "error"); } finally { setIsLoading(false); }
+            };
+
+            const handleExportCSV = async () => {
+                const headers = ['Tahun', 'NIM', 'Nama Lengkap', 'Prodi', 'Prodi2', 'Fakultas', 'Status', 'Email', 'No_WhatsApp', 'Jenis_Kelamin', 'Alamat'];
+                const rows = filteredData.map(d => headers.map(h => `"${d[h] || ''}"`).join(','));
+                const csvContent = "data:text/csv;charset=utf-8," + [headers.join(','), ...rows].join('\n');
+                const link = document.createElement("a");
+                link.setAttribute("href", encodeURI(csvContent));
+                link.setAttribute("download", `Data_KIP_${selectedTahuns.length>0 ? selectedTahuns.join('_') : 'SemuaTahun'}.csv`);
+                document.body.appendChild(link);
+                link.click();
+                link.remove();
+                
+                try {
+                    await callAPI('logExport', { username: String(user.username), nama: user.nama, role: user.role, count: filteredData.length });
+                    if (user.role === 'admin') fetchData(); 
+                } catch (e) {}
+            };
+
+            const handleDownloadTemplate = () => {
+                const csv = "NIM,Nama Lengkap,Tahun,Prodi,Prodi2,Fakultas,Email,No_WhatsApp,Jenis_Kelamin,Alamat\n2025001,John Doe,2025,Sistem Informasi,Manajemen Bisnis,Ilmu Komputer,john@mail.com,0812,Laki-laki,Malang";
+                const link = document.createElement('a'); link.href = 'data:text/csv;charset=utf-8,' + encodeURI(csv); link.download = 'Template_Import_Mhs.csv'; link.click();
+            };
+            const handleImportCSV = (e) => {
+                const file = e.target.files[0];
+                if(!file) return;
+                const reader = new FileReader();
+                reader.onload = async (ev) => {
+                    const text = ev.target.result;
+                    const lines = text.split('\n');
+                    const headers = lines[0].split(',');
+                    const importedData = lines.slice(1).filter(l=>l.trim()).map(line => {
+                        const vals = line.split(',');
+                        let obj = { Status: 'Pending' };
+                        headers.forEach((h, i) => obj[h.trim()] = vals[i]?.replace(/"/g, '').trim());
+                        return obj;
+                    });
+                    setIsLoading(true);
+                    try {
+                        await callAPI('importMahasiswa', { data: importedData, operator: user.nama });
+                        window.addToast(`${importedData.length} data diimpor!`, "success");
+                        fetchData();
+                    } catch(err) {} finally { setIsLoading(false); }
+                };
+                reader.readAsText(file);
+            };
+
+            const handleSaveSettings = async (e) => {
+                e.preventDefault();
+                setIsLoading(true);
+                try {
+                    // Update state lokal seketika (supaya tab Mahasiswa langsung menyesuaikan)
+                    setShowProdi1(sysSettingsForm.show_prodi1 === 'true');
+                    setShowProdi2(sysSettingsForm.show_prodi2 === 'true');
+                    
+                    await callAPI('saveSettings', sysSettingsForm);
+                    await callAPI('updateProfile', { username: String(user.username), ...myProfile });
+                    
+                    setAppSettings(sysSettingsForm);
+                    setFormSettings(sysSettingsForm); 
+                    onUpdateUser({ nama: myProfile.nama }); 
+                    window.addToast("Pengaturan & Profil disimpan permanen", "success");
+                } catch(e) {} finally { setIsLoading(false); }
+            };
+
+            const handleMediaUpload = async (e, field, isSys) => {
+                const file = e.target.files[0];
+                if(!file) return;
+                const reader = new FileReader();
+                reader.onload = async () => {
+                    const base64Image = reader.result;
+                    if(isSys) { setSysSettingsForm(prev => ({...prev, [field]: base64Image})); setAppSettings(prev => ({...prev, [field]: base64Image})); } 
+                    else { setMyProfile(prev => ({...prev, [field]: base64Image})); onUpdateUser({ [field]: base64Image }); }
+                    setIsLoading(true);
+                    try {
+                        const res = await callAPI('uploadMedia', { fileName: file.name, mimeType: file.type, base64Data: base64Image, type: isSys ? 'logo' : 'photo', username: String(user.username), nama: user.nama });
+                        if(isSys) { await callAPI('saveSettings', { [field]: res.url }); } 
+                        else { await callAPI('updateProfile', { username: String(user.username), [field]: res.url }); }
+                        window.addToast("Gambar berhasil diunggah ke server!", "success");
+                    } catch(err) { window.addToast("Gagal menyimpan ke server.", "error"); } finally { setIsLoading(false); }
+                };
+                reader.readAsDataURL(file);
+            };
+
+            const handleDeleteUser = async (username) => {
+                if(!confirm(`Hapus user ${username}?`)) return;
+                setIsLoading(true);
+                try {
+                    await callAPI('deleteUser', { username: String(username) });
+                    window.addToast("User dihapus", "success");
+                    await fetchData();
+                } catch(e) {} finally { setIsLoading(false); }
+            };
+
+            const openEditMhs = async (item) => {
+                setMhsForm({nim: String(item.NIM), nama: item['Nama Lengkap'], tahun: item.Tahun, prodi: item.Prodi, prodi2: item.Prodi2, fakultas: item.Fakultas, status: item.Status, catatan: item.Catatan});
+                setIsEditMhs(true); 
+                setShowMhsModal(true);
+                setHistMhsData([]);
+                try {
+                    const res = await callAPI('getHistoryMhs', {nim: String(item.NIM)});
+                    setHistMhsData(res.data || []);
+                } catch(e) {}
+            };
+
+            if(isLoading) return <FullPageLoader />;
+
+            const stats = {
+                total: data.length,
+                terverifikasi: data.filter(d=>d.Status==='Terverifikasi').length,
+                pending: data.filter(d=>d.Status==='Pending').length,
+                revisi: data.filter(d=>d.Status==='Revisi').length
+            };
+
+            return (
+                <div className="space-y-6">
+                    {/* TAB LAPORAN */}
+                    {activeTab === 'laporan' && (
+                        <div className="fade-in grid grid-cols-1 md:grid-cols-4 gap-4">
+                            <div className="bg-white dark:bg-slate-800 p-6 rounded-2xl shadow-sm border border-slate-100 dark:border-slate-700">
+                                <p className="text-sm text-slate-500 mb-1">Total Mahasiswa Terdata</p><h3 className="text-3xl font-black text-brand-600 dark:text-brand-400">{stats.total}</h3>
+                            </div>
+                            <div className="bg-green-50 dark:bg-green-900/20 p-6 rounded-2xl shadow-sm border border-green-100 dark:border-green-800">
+                                <p className="text-sm text-green-600 mb-1">Berkas Terverifikasi</p><h3 className="text-3xl font-bold text-green-700 dark:text-green-400">{stats.terverifikasi}</h3>
+                            </div>
+                            <div className="bg-amber-50 dark:bg-amber-900/20 p-6 rounded-2xl shadow-sm border border-amber-100 dark:border-amber-800">
+                                <p className="text-sm text-amber-600 mb-1">Menunggu Pengecekan</p><h3 className="text-3xl font-bold text-amber-700 dark:text-amber-400">{stats.pending}</h3>
+                            </div>
+                            <div className="bg-red-50 dark:bg-red-900/20 p-6 rounded-2xl shadow-sm border border-red-100 dark:border-red-800">
+                                <p className="text-sm text-red-600 mb-1">Butuh Revisi (Ditolak)</p><h3 className="text-3xl font-bold text-red-700 dark:text-red-400">{stats.revisi}</h3>
+                            </div>
+                        </div>
+                    )}
+
+                    {/* TAB MAHASISWA */}
+                    {activeTab === 'mahasiswa' && (
+                        <div className="fade-in space-y-4">
+                            <div className="flex flex-col xl:flex-row justify-between gap-4 bg-white dark:bg-slate-800 p-5 rounded-2xl shadow-sm border border-slate-100 dark:border-slate-700">
+                                <div className="flex flex-wrap items-center gap-3 w-full">
+                                    <div className="flex items-center bg-slate-50 dark:bg-slate-900 border dark:border-slate-700 rounded-xl px-3 overflow-hidden">
+                                        <Icon name="search" className="w-4 h-4 text-slate-400" />
+                                        <input type="text" placeholder="Ketik NIM / Nama..." value={searchTerm} onChange={e=>setSearchTerm(e.target.value)} className="p-2 bg-transparent text-sm outline-none w-40 sm:w-48" />
+                                    </div>
+                                    <MultiSelectDropdown title="Angkatan Tahun" options={tahunsArray} selected={selectedTahuns} onChange={setSelectedTahuns} />
+                                    <MultiSelectDropdown title="Fakultas" options={jurusansArray} selected={selectedJurusans} onChange={setSelectedJurusans} />
+                                    <MultiSelectDropdown title="Prodi" options={prodisArray} selected={selectedProdis} onChange={setSelectedProdis} />
+                                </div>
+                            </div>
+                            
+                            <div className="flex flex-wrap items-center gap-2 mb-2">
+                                {selectedNims.length > 0 && (
+                                    <button onClick={handleBulkDelete} className="px-4 py-2 bg-red-100 text-red-600 hover:bg-red-200 dark:bg-red-900/30 dark:hover:bg-red-900/50 rounded-xl text-sm font-bold flex gap-2 items-center transition-colors"><Icon name="trash-2" className="w-4 h-4"/> Hapus ({selectedNims.length}) Terpilih</button>
+                                )}
+                                <button onClick={() => { setMhsForm({tahun: new Date().getFullYear().toString()}); setIsEditMhs(false); setHistMhsData([]); setShowMhsModal(true); }} className="px-4 py-2 bg-brand-600 text-white rounded-xl text-sm font-bold flex gap-2 items-center hover:bg-brand-700 shadow-sm ml-auto"><Icon name="user-plus" className="w-4 h-4"/> Tambah Manual</button>
+                                <button onClick={handleExportCSV} className="px-4 py-2 bg-slate-800 text-white hover:bg-slate-700 dark:bg-slate-700 dark:hover:bg-slate-600 rounded-xl text-sm font-bold flex gap-2 items-center shadow-sm"><Icon name="download" className="w-4 h-4"/> Ekspor Excel</button>
+                                {user.role === 'admin' && (
+                                    <div className="flex gap-2">
+                                        <button onClick={handleDownloadTemplate} className="px-4 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-xl text-sm font-semibold flex gap-2 items-center text-slate-600 dark:text-slate-300 shadow-sm hidden sm:flex"><Icon name="file-spreadsheet" className="w-4 h-4"/> Template</button>
+                                        <label className="px-4 py-2 bg-emerald-600 text-white hover:bg-emerald-700 rounded-xl text-sm font-bold flex gap-2 items-center cursor-pointer shadow-sm">
+                                            <Icon name="upload-cloud" className="w-4 h-4"/> Impor
+                                            <input type="file" accept=".csv" onChange={handleImportCSV} className="hidden" />
+                                        </label>
+                                    </div>
+                                )}
+                            </div>
+
+                            <div className="bg-white dark:bg-slate-800 rounded-2xl shadow-sm border border-slate-100 dark:border-slate-700 overflow-x-auto">
+                                <table className="w-full text-left whitespace-nowrap">
+                                    <thead className="bg-slate-50 dark:bg-slate-900 border-b dark:border-slate-700">
+                                        <tr>
+                                            <th className="py-3 px-4 w-10"><input type="checkbox" checked={selectedNims.length === filteredData.length && filteredData.length > 0} onChange={toggleSelectAll} className="rounded border-slate-300"/></th>
+                                            <th className="py-3 px-4 text-sm font-bold text-slate-500">Angkatan Tahun</th>
+                                            <th className="py-3 px-4 text-sm font-bold text-slate-500">NIM & Mahasiswa</th>
+                                            {(showProdi1 || showProdi2) && <th className="py-3 px-4 text-sm font-bold text-slate-500">Program Studi</th>}
+                                            <th className="py-3 px-4 text-sm font-bold text-slate-500 text-center">Berkas File</th>
+                                            <th className="py-3 px-4 text-sm font-bold text-slate-500 text-right">Aksi & Verifikasi</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        {filteredData.map((item, idx) => (
+                                            <tr key={idx} className="border-b dark:border-slate-800/50 hover:bg-slate-50 dark:hover:bg-slate-900/50">
+                                                <td className="py-3 px-4"><input type="checkbox" checked={selectedNims.includes(String(item.NIM))} onChange={()=>toggleSelect(item.NIM)} className="rounded border-slate-300"/></td>
+                                                <td className="py-3 px-4 font-bold text-brand-600 dark:text-brand-400">{item.Tahun || '-'}</td>
+                                                <td className="py-3 px-4">
+                                                    <div className="font-black text-slate-800 dark:text-slate-100">{item['Nama Lengkap']}</div>
+                                                    <div className="text-xs font-semibold text-slate-500 mt-0.5">{item.NIM}</div>
+                                                </td>
+                                                {(showProdi1 || showProdi2) && (
+                                                    <td className="py-3 px-4 text-sm">
+                                                        {showProdi1 && <div className="font-semibold text-slate-700 dark:text-slate-300">{item.Prodi || '-'} <span className="text-[10px] bg-slate-200 dark:bg-slate-700 px-1.5 py-0.5 rounded ml-1">KIP</span></div>}
+                                                        {showProdi2 && item.Prodi2 && <div className="font-semibold text-purple-600 dark:text-purple-400 text-xs mt-1.5">D.D: {item.Prodi2}</div>}
+                                                        <div className="text-[11px] text-slate-400 mt-1 uppercase tracking-wider">{item.Fakultas || '-'}</div>
+                                                    </td>
+                                                )}
+                                                <td className="py-3 px-4 text-center">
+                                                    {item.File ? <button onClick={()=>setPreviewUrl(item.File)} className="px-3 py-1.5 text-xs font-bold text-brand-600 bg-brand-50 border border-brand-200 hover:bg-brand-100 dark:bg-brand-900/30 dark:border-brand-800 dark:hover:bg-brand-900/50 rounded-lg inline-flex items-center gap-1"><Icon name="external-link" className="w-3 h-3"/> Buka PDF</button> : <span className="text-xs text-slate-400 font-medium italic">Kosong</span>}
+                                                </td>
+                                                <td className="py-3 px-4 flex items-center justify-end gap-2">
+                                                    <button onClick={() => openEditMhs(item)} className="p-2 text-slate-500 hover:text-brand-600 bg-slate-100 dark:bg-slate-900 hover:bg-brand-50 dark:hover:bg-brand-900/30 rounded-lg transition-colors" title="Edit / Lihat Riwayat"><Icon name="edit" className="w-4 h-4"/></button>
+                                                    <select value={item.Status} onChange={async (e) => {
+                                                        const newVal = e.target.value;
+                                                        if (newVal === 'Revisi') {
+                                                            openEditMhs({...item, Status: 'Revisi'});
+                                                        } else {
+                                                            setIsLoading(true);
+                                                            try {
+                                                                await callAPI('saveMahasiswa', { nim: String(item.NIM), status: newVal, isEdit: true, catatan: '', operator: user.nama });
+                                                                await fetchData();
+                                                            } catch(err) {} finally { setIsLoading(false); }
+                                                        }
+                                                    }} className={`text-xs font-bold rounded-xl px-3 py-2 outline-none appearance-none cursor-pointer text-center border shadow-sm ${item.Status === 'Terverifikasi' ? 'bg-green-50 border-green-200 text-green-700 dark:bg-green-900/20 dark:border-green-800' : item.Status === 'Revisi' ? 'bg-red-50 border-red-200 text-red-700 dark:bg-red-900/20 dark:border-red-800' : 'bg-amber-50 border-amber-200 text-amber-700 dark:bg-amber-900/20 dark:border-amber-800'}`}>
+                                                        <option value="Pending">Pending</option><option value="Terverifikasi">Terverifikasi</option><option value="Revisi">Revisi</option>
+                                                    </select>
+                                                </td>
+                                            </tr>
+                                        ))}
+                                        {filteredData.length === 0 && <tr><td colSpan="6" className="text-center py-10 text-slate-500 font-medium">Data mahasiswa tidak ditemukan</td></tr>}
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    )}
+
+                    {/* TAB MANAJEMEN USER (ADMIN) */}
+                    {activeTab === 'users' && user.role === 'admin' && (
+                        <div className="fade-in max-w-4xl">
+                            <div className="flex justify-between items-center bg-white dark:bg-slate-800 p-5 rounded-t-3xl border-b dark:border-slate-700">
+                                <h3 className="font-bold text-lg dark:text-white">Daftar Pengelola Sistem</h3>
+                                <button onClick={() => {setUserForm({ role: 'verifikator' }); setIsEditUser(false); setShowUserModal(true);}} className="px-4 py-2 bg-brand-600 text-white rounded-xl text-sm font-bold flex gap-2 hover:bg-brand-700 shadow-sm"><Icon name="user-plus" className="w-4 h-4"/> Tambah Baru</button>
+                            </div>
+                            <div className="bg-white dark:bg-slate-800 rounded-b-3xl shadow-sm overflow-x-auto">
+                                <table className="w-full text-left whitespace-nowrap">
+                                    <thead className="bg-slate-50 dark:bg-slate-900 border-b dark:border-slate-700">
+                                        <tr>
+                                            <th className="py-4 px-6 text-sm font-bold text-slate-500">Username</th>
+                                            <th className="py-4 px-6 text-sm font-bold text-slate-500">Nama Lengkap & Role</th>
+                                            <th className="py-4 px-6 text-sm font-bold text-slate-500">Password</th>
+                                            <th className="py-4 px-6 text-sm font-bold text-slate-500 text-right">Aksi</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        {usersList.map((u, i) => (
+                                            <tr key={i} className="border-b dark:border-slate-800/50 hover:bg-slate-50 dark:hover:bg-slate-900/50">
+                                                <td className="py-4 px-6 font-bold text-slate-700 dark:text-slate-300">{u.username}</td>
+                                                <td className="py-4 px-6">
+                                                    <div className="font-bold text-slate-900 dark:text-white">{u.nama}</div>
+                                                    <div className="mt-1"><span className={`text-[10px] uppercase tracking-wider px-2.5 py-0.5 rounded-md font-black ${u.role==='admin'?'bg-purple-100 text-purple-700':'bg-blue-100 text-blue-700'}`}>{u.role}</span></div>
+                                                </td>
+                                                <td className="py-4 px-6 font-mono text-sm font-semibold text-slate-500 dark:text-slate-400">{u.password}</td>
+                                                <td className="py-4 px-6 flex justify-end gap-2">
+                                                    <button onClick={() => {setUserForm({...u, oldUsername: String(u.username), username: String(u.username)}); setIsEditUser(true); setShowUserModal(true);}} className="px-3 py-2 text-xs font-bold text-brand-600 bg-brand-50 hover:bg-brand-100 dark:bg-brand-900/30 dark:hover:bg-brand-900/50 rounded-xl flex items-center gap-1.5 transition-colors">
+                                                        <Icon name="edit" className="w-3.5 h-3.5"/> Edit
+                                                    </button>
+                                                    <button onClick={() => handleDeleteUser(u.username)} className="px-3 py-2 text-xs font-bold text-red-600 bg-red-50 hover:bg-red-100 dark:bg-red-900/30 dark:hover:bg-red-900/50 rounded-xl flex items-center gap-1.5 disabled:opacity-50 transition-colors" disabled={String(u.username) === String(user.username)}>
+                                                        <Icon name="trash-2" className="w-3.5 h-3.5"/> Hapus
+                                                    </button>
+                                                </td>
+                                            </tr>
+                                        ))}
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    )}
+
+                    {/* TAB RIWAYAT EKSPOR (ADMIN KHUSUS) */}
+                    {activeTab === 'riwayat' && user.role === 'admin' && (
+                        <div className="fade-in max-w-4xl">
+                            <div className="flex justify-between items-center bg-white dark:bg-slate-800 p-5 rounded-t-3xl border-b dark:border-slate-700">
+                                <h3 className="font-bold text-lg dark:text-white flex items-center gap-2"><Icon name="history" className="text-brand-500 w-5 h-5"/> Log Riwayat Unduhan</h3>
+                                <button onClick={fetchData} className="px-4 py-2 bg-slate-100 hover:bg-slate-200 dark:bg-slate-900 dark:hover:bg-slate-700 rounded-xl text-sm flex gap-2 font-bold transition-colors shadow-sm"><Icon name="refresh-cw" className="w-4 h-4"/> Segarkan</button>
+                            </div>
+                            <div className="bg-white dark:bg-slate-800 rounded-b-3xl shadow-sm overflow-x-auto">
+                                <table className="w-full text-left whitespace-nowrap">
+                                    <thead className="bg-slate-50 dark:bg-slate-900 border-b dark:border-slate-700">
+                                        <tr>
+                                            <th className="py-4 px-6 text-sm font-bold text-slate-500">Waktu & Tanggal</th>
+                                            <th className="py-4 px-6 text-sm font-bold text-slate-500">Identitas Pengunduh</th>
+                                            <th className="py-4 px-6 text-sm font-bold text-slate-500 text-right">Data yang Diekstrak</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        {historyData.map((h, i) => (
+                                            <tr key={i} className="border-b dark:border-slate-800/50 hover:bg-slate-50 dark:hover:bg-slate-900/50">
+                                                <td className="py-4 px-6 text-sm font-semibold text-slate-600 dark:text-slate-400">{h.tanggal}</td>
+                                                <td className="py-4 px-6 flex items-center gap-3">
+                                                    <div className={`w-8 h-8 rounded-full flex items-center justify-center font-bold text-xs ${h.role==='admin'?'bg-purple-100 text-purple-700':'bg-blue-100 text-blue-700'}`}>{h.nama.charAt(0)}</div>
+                                                    <div>
+                                                        <div className="font-bold dark:text-white">{h.nama}</div>
+                                                        <div className="text-xs text-slate-500 font-medium mt-0.5">@{h.username} • <span className="capitalize">{h.role}</span></div>
+                                                    </div>
+                                                </td>
+                                                <td className="py-4 px-6 text-right">
+                                                    <span className="px-3 py-1 bg-brand-50 text-brand-700 dark:bg-brand-900/30 dark:text-brand-400 rounded-lg text-sm font-black">{h.count} Baris Data</span>
+                                                </td>
+                                            </tr>
+                                        ))}
+                                        {historyData.length === 0 && <tr><td colSpan="3" className="text-center py-10 text-slate-500 font-medium">Log aktivitas kosong.</td></tr>}
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    )}
+
+                    {/* TAB SETTINGS (DIDESAIN ULANG AGAR PRESISI & RAPI) */}
+                    {activeTab === 'settings' && (
+                        <div className="fade-in grid grid-cols-1 xl:grid-cols-2 gap-6 items-start">
+                            
+                            {/* Kolom Kiri: Profil & Tampilan Mahasiswa */}
+                            <div className="space-y-6">
+                                {/* Card Profil */}
+                                <div className="bg-white dark:bg-slate-800 rounded-3xl shadow-sm p-8 border border-slate-100 dark:border-slate-700">
+                                    <h3 className="font-bold text-lg mb-6 flex items-center gap-2"><Icon name="user" className="text-brand-500"/> Edit Profil Anda</h3>
+                                    <div className="space-y-5">
+                                        <div className="flex items-center gap-5">
+                                            {myProfile.photo ? <img src={formatImgUrl(myProfile.photo)} className="w-20 h-20 rounded-full object-cover border-4 border-white dark:border-slate-800 shadow-md" onError={(e) => { e.target.onerror = null; e.target.src = 'https://dummyimage.com/150x150/e2e8f0/64748b.png&text=Foto'; }} /> : <div className="w-20 h-20 rounded-full bg-slate-100 dark:bg-slate-700 flex items-center justify-center font-black text-2xl text-slate-400">{myProfile.nama.charAt(0)}</div>}
+                                            <div className="flex-1">
+                                                <label className="block text-sm font-bold mb-2">Ganti Foto Profil</label>
+                                                <input type="file" accept="image/*" onChange={(e)=>handleMediaUpload(e, 'photo', false)} className="w-full text-sm file:mr-4 file:py-2.5 file:px-4 file:rounded-xl file:border-0 file:text-sm file:font-bold file:bg-brand-50 file:text-brand-700 hover:file:bg-brand-100 cursor-pointer" />
+                                            </div>
+                                        </div>
+                                        <div><label className="block text-sm font-bold mb-1.5 text-slate-700 dark:text-slate-300">Nama Lengkap</label><input type="text" required value={myProfile.nama} onChange={e=>setMyProfile({...myProfile, nama: e.target.value})} className="w-full p-3 bg-slate-50 dark:bg-slate-900 border dark:border-slate-700 rounded-xl outline-none focus:ring-2 focus:ring-brand-500/50" /></div>
+                                        <div><label className="block text-sm font-bold mb-1.5 text-slate-700 dark:text-slate-300">Ganti Password</label><input type="password" placeholder="Biarkan kosong jika tidak ingin mengubah sandi" value={myProfile.password} onChange={e=>setMyProfile({...myProfile, password: e.target.value})} className="w-full p-3 bg-slate-50 dark:bg-slate-900 border dark:border-slate-700 rounded-xl outline-none focus:ring-2 focus:ring-brand-500/50" /></div>
+                                        <button onClick={handleSaveSettings} className="w-full py-3.5 bg-brand-600 text-white rounded-xl font-bold flex justify-center items-center gap-2 hover:bg-brand-700 transition-colors shadow-md shadow-brand-500/20"><Icon name="save" className="w-5 h-5"/> Simpan Profil</button>
+                                    </div>
+                                </div>
+
+                                {/* Card Manajemen Waktu Akses Portal & Semester (BARU) */}
+                                <div className="bg-white dark:bg-slate-800 rounded-3xl shadow-sm p-8 border border-slate-100 dark:border-slate-700">
+                                    <h3 className="font-bold text-lg mb-2 flex items-center gap-2"><Icon name="clock" className="text-purple-500"/> Akses Portal & Periode</h3>
+                                    <p className="text-sm text-slate-500 mb-6">Atur jadwal pelaporan mahasiswa dan pencatatan periode semester.</p>
+                                    
+                                    <div className="space-y-5">
+                                        <label className="flex items-center justify-between p-4 bg-slate-50 dark:bg-slate-900 rounded-xl border dark:border-slate-700 cursor-pointer">
+                                            <span className="font-bold text-sm">Status Portal Manual</span>
+                                            <div className="flex items-center gap-2">
+                                                <span className={`text-xs font-bold px-2 py-1 rounded ${sysSettingsForm.portal_status === 'open' ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}`}>{sysSettingsForm.portal_status === 'open' ? 'DIBUKA' : 'DITUTUP'}</span>
+                                                <input type="checkbox" checked={sysSettingsForm.portal_status === 'open'} onChange={e=>setSysSettingsForm({...sysSettingsForm, portal_status: e.target.checked ? 'open' : 'closed'})} className="w-5 h-5 text-brand-600 rounded focus:ring-brand-500" />
+                                            </div>
+                                        </label>
+
+                                        <div className="p-4 bg-slate-50 dark:bg-slate-900 rounded-xl border dark:border-slate-700 space-y-4">
+                                            <label className="flex items-center gap-3 cursor-pointer">
+                                                <input type="checkbox" checked={sysSettingsForm.use_schedule === 'true'} onChange={e=>setSysSettingsForm({...sysSettingsForm, use_schedule: e.target.checked.toString()})} className="w-4 h-4 text-brand-600 rounded focus:ring-brand-500" />
+                                                <span className="font-bold text-sm">Gunakan Penjadwalan Otomatis</span>
+                                            </label>
+                                            
+                                            {sysSettingsForm.use_schedule === 'true' && (
+                                                <div className="grid grid-cols-2 gap-3 pt-2 slide-down">
+                                                    <div><label className="block text-xs font-bold mb-1 text-slate-500">Tgl Dibuka</label><input type="date" value={sysSettingsForm.schedule_start} onChange={e=>setSysSettingsForm({...sysSettingsForm, schedule_start: e.target.value})} className="w-full p-2 bg-white dark:bg-slate-800 border dark:border-slate-600 rounded-lg text-sm outline-none" /></div>
+                                                    <div><label className="block text-xs font-bold mb-1 text-slate-500">Tgl Ditutup</label><input type="date" value={sysSettingsForm.schedule_end} onChange={e=>setSysSettingsForm({...sysSettingsForm, schedule_end: e.target.value})} className="w-full p-2 bg-white dark:bg-slate-800 border dark:border-slate-600 rounded-lg text-sm outline-none" /></div>
+                                                </div>
+                                            )}
+                                        </div>
+
+                                        <div className="p-4 bg-slate-50 dark:bg-slate-900 rounded-xl border dark:border-slate-700 space-y-4 border-l-4 border-l-indigo-500">
+                                            <label className="flex items-center gap-3 cursor-pointer">
+                                                <input type="checkbox" checked={sysSettingsForm.use_semester_history === 'true'} onChange={e=>setSysSettingsForm({...sysSettingsForm, use_semester_history: e.target.checked.toString()})} className="w-4 h-4 text-indigo-600 rounded focus:ring-indigo-500" />
+                                                <span className="font-bold text-sm">Sematkan Label Semester di Riwayat</span>
+                                            </label>
+                                            {sysSettingsForm.use_semester_history === 'true' && (
+                                                <div className="pt-2 slide-down">
+                                                    <label className="block text-xs font-bold mb-1 text-slate-500">Nama Semester / Periode Aktif</label>
+                                                    <input type="text" placeholder="Contoh: Ganjil 2026/2027" value={sysSettingsForm.current_semester || ''} onChange={e=>setSysSettingsForm({...sysSettingsForm, current_semester: e.target.value})} className="w-full p-2 bg-white dark:bg-slate-800 border dark:border-slate-600 rounded-lg text-sm outline-none" />
+                                                </div>
+                                            )}
+                                        </div>
+                                    </div>
+                                    <button onClick={handleSaveSettings} className="w-full mt-6 py-3.5 bg-brand-600 text-white rounded-xl font-bold flex justify-center items-center gap-2 hover:bg-brand-700 transition-colors shadow-md shadow-brand-500/20"><Icon name="save" className="w-5 h-5"/> Simpan Aturan Akses</button>
+                                </div>
+                            </div>
+
+                            {/* Kolom Kanan: Pengaturan Sistem (Hanya Admin) */}
+                            <div className="space-y-6">
+                                {/* Card Formulir Berkas Mahasiswa */}
+                                <div className="bg-white dark:bg-slate-800 rounded-3xl shadow-sm p-8 border border-slate-100 dark:border-slate-700">
+                                    <h3 className="font-bold text-lg mb-6 flex items-center gap-2"><Icon name="layout" className="text-amber-500"/> Pengaturan Formulir & Tampilan</h3>
+                                    
+                                    <div className="mb-6">
+                                        <p className="text-sm font-bold text-slate-700 dark:text-slate-300 mb-3 border-b dark:border-slate-700 pb-2">Visibilitas Kolom & Tabel Mahasiswa</p>
+                                        <div className="flex flex-col gap-3">
+                                            <label className="flex items-center gap-3 cursor-pointer p-3.5 bg-slate-50 dark:bg-slate-900 rounded-xl border dark:border-slate-700 hover:border-brand-300 transition-colors"><input type="checkbox" checked={sysSettingsForm.show_prodi1 === 'true'} onChange={e=>setSysSettingsForm({...sysSettingsForm, show_prodi1: e.target.checked.toString()})} className="w-4 h-4 rounded text-brand-600"/> <span className="text-sm font-medium">Tampilkan Kolom <strong>Program Studi 1 (KIP)</strong></span></label>
+                                            <label className="flex items-center gap-3 cursor-pointer p-3.5 bg-slate-50 dark:bg-slate-900 rounded-xl border dark:border-slate-700 hover:border-brand-300 transition-colors"><input type="checkbox" checked={sysSettingsForm.show_prodi2 === 'true'} onChange={e=>setSysSettingsForm({...sysSettingsForm, show_prodi2: e.target.checked.toString()})} className="w-4 h-4 rounded text-brand-600"/> <span className="text-sm font-medium">Tampilkan Kolom <strong>Program Studi 2 (Double Degree)</strong></span></label>
+                                        </div>
+                                    </div>
+
+                                    <div>
+                                        <p className="text-sm font-bold text-slate-700 dark:text-slate-300 mb-3 border-b dark:border-slate-700 pb-2">Wajib Isi Biodata Mahasiswa</p>
+                                        <div className="grid grid-cols-2 gap-3 text-sm font-medium">
+                                            <label className="flex items-center gap-2.5 cursor-pointer"><input type="checkbox" checked={sysSettingsForm.form_nama === 'true'} onChange={e=>setSysSettingsForm({...sysSettingsForm, form_nama: e.target.checked.toString()})} className="w-4 h-4 rounded text-brand-600"/> Nama Lengkap</label>
+                                            <label className="flex items-center gap-2.5 cursor-pointer"><input type="checkbox" checked={sysSettingsForm.form_email === 'true'} onChange={e=>setSysSettingsForm({...sysSettingsForm, form_email: e.target.checked.toString()})} className="w-4 h-4 rounded text-brand-600"/> Email Aktif</label>
+                                            <label className="flex items-center gap-2.5 cursor-pointer"><input type="checkbox" checked={sysSettingsForm.form_no_hp === 'true'} onChange={e=>setSysSettingsForm({...sysSettingsForm, form_no_hp: e.target.checked.toString()})} className="w-4 h-4 rounded text-brand-600"/> No WhatsApp</label>
+                                            <label className="flex items-center gap-2.5 cursor-pointer"><input type="checkbox" checked={sysSettingsForm.form_jk === 'true'} onChange={e=>setSysSettingsForm({...sysSettingsForm, form_jk: e.target.checked.toString()})} className="w-4 h-4 rounded text-brand-600"/> Jenis Kelamin</label>
+                                            <label className="flex items-center gap-2.5 cursor-pointer"><input type="checkbox" checked={sysSettingsForm.form_alamat === 'true'} onChange={e=>setSysSettingsForm({...sysSettingsForm, form_alamat: e.target.checked.toString()})} className="w-4 h-4 rounded text-brand-600"/> Alamat Domisili</label>
+                                            <label className="flex items-center gap-2.5 cursor-pointer"><input type="checkbox" checked={sysSettingsForm.form_file === 'true'} onChange={e=>setSysSettingsForm({...sysSettingsForm, form_file: e.target.checked.toString()})} className="w-4 h-4 rounded text-brand-600"/> Unggah File PDF</label>
+                                        </div>
+                                    </div>
+                                    
+                                    <button onClick={handleSaveSettings} className="w-full mt-6 py-3.5 bg-brand-600 text-white rounded-xl font-bold flex justify-center items-center gap-2 hover:bg-brand-700 transition-colors shadow-md shadow-brand-500/20"><Icon name="save" className="w-5 h-5"/> Simpan Tampilan Formulir</button>
+                                </div>
+
+                                {user.role === 'admin' && (
+                                    <div className="bg-gradient-to-br from-slate-900 to-slate-800 text-white rounded-3xl shadow-xl p-8 border border-slate-700">
+                                        <h3 className="font-bold text-lg mb-6 flex items-center gap-2"><Icon name="monitor" className="text-emerald-400"/> Identitas & Tautan Sistem (Admin)</h3>
+                                        <div className="space-y-6">
+                                            <div>
+                                                <label className="block text-sm font-bold mb-2 text-slate-300">Judul Aplikasi Web</label>
+                                                <input type="text" value={sysSettingsForm.title} onChange={e=>setSysSettingsForm({...sysSettingsForm, title: e.target.value})} className="w-full p-3 bg-slate-800/50 border border-slate-600 rounded-xl outline-none focus:ring-2 focus:ring-emerald-500/50" />
+                                            </div>
+                                            
+                                            <div>
+                                                <label className="block text-sm font-bold mb-2 text-slate-300">Tautan Pintasan (Google Drive)</label>
+                                                <div className="flex gap-2">
+                                                    <div className="bg-slate-800/50 border border-slate-600 rounded-xl px-3 flex items-center justify-center"><Icon name="link-2" className="w-5 h-5 text-slate-400"/></div>
+                                                    <input type="text" placeholder="https://drive.google.com/..." value={sysSettingsForm.link_drive !== undefined ? sysSettingsForm.link_drive : (sysSettingsForm.driveUrl || '')} onChange={e=>setSysSettingsForm({...sysSettingsForm, link_drive: e.target.value})} className="flex-1 p-3 bg-slate-800/50 border border-slate-600 rounded-xl outline-none focus:ring-2 focus:ring-emerald-500/50 text-sm" />
+                                                </div>
+                                                <p className="text-xs text-slate-400 mt-2 ml-1 leading-relaxed">* Ini akan membuka tab baru ke Google Drive saat diklik di menu navigasi kiri.</p>
+                                            </div>
+
+                                            <div className="p-5 bg-slate-800 rounded-2xl border border-slate-700 flex items-center gap-5">
+                                                {sysSettingsForm.logoUrl && <img src={formatImgUrl(sysSettingsForm.logoUrl)} className="w-14 h-14 object-contain bg-white rounded-xl p-1.5" onError={(e) => { e.target.onerror = null; e.target.src = 'https://dummyimage.com/100x100/e2e8f0/64748b.png&text=Logo'; }} />}
+                                                <div className="flex-1">
+                                                    <p className="text-sm font-bold mb-2">Ubah Logo Instansi</p>
+                                                    <input type="file" accept="image/*" onChange={(e)=>handleMediaUpload(e, 'logoUrl', true)} className="w-full text-sm file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-xs file:font-bold file:bg-emerald-500 file:text-white hover:file:bg-emerald-600 cursor-pointer" />
+                                                </div>
+                                            </div>
+                                            
+                                            <button onClick={handleSaveSettings} className="w-full py-4 mt-2 bg-emerald-600 text-white rounded-2xl font-black text-lg flex justify-center items-center gap-3 hover:bg-emerald-700 transition-colors shadow-lg shadow-emerald-500/30"><Icon name="save" className="w-6 h-6"/> Terapkan Identitas Sistem</button>
+                                        </div>
+                                    </div>
+                                )}
+                            </div>
+                        </div>
+                    )}
+
+                    {/* MODAL PREVIEW DOKUMEN */}
+                    {previewUrl && (
+                        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/90 backdrop-blur-md">
+                            <div className="bg-white dark:bg-slate-900 p-4 rounded-3xl w-full max-w-5xl h-[90vh] flex flex-col shadow-2xl fade-in relative border border-slate-200 dark:border-slate-700">
+                                <div className="flex justify-between items-center mb-4 px-2 shrink-0">
+                                    <h3 className="font-bold text-xl flex items-center gap-2"><Icon name="file-text" className="text-brand-500"/> Peninjauan Dokumen</h3>
+                                    <div className="flex items-center gap-3">
+                                        <span className="text-xs text-slate-400 hidden sm:inline-block border px-2 py-1 rounded-md">Tekan <kbd className="font-mono font-bold">ESC</kbd> untuk menutup</span>
+                                        <button onClick={()=>setPreviewUrl(null)} className="p-2.5 bg-slate-100 dark:bg-slate-800 hover:bg-red-100 hover:text-red-600 dark:hover:bg-red-900/50 rounded-full transition-colors outline-none focus:ring-2 focus:ring-red-500" autoFocus><Icon name="x" className="w-5 h-5"/></button>
+                                    </div>
+                                </div>
+                                <div className="flex-1 bg-slate-100 dark:bg-slate-950 rounded-2xl overflow-hidden relative">
+                                    <iframe src={formatPdfUrl(previewUrl)} className="w-full h-full border-none"></iframe>
+                                </div>
+                            </div>
+                        </div>
+                    )}
+
+                    {/* MODAL FORM MAHASISWA & CATATAN + RIWAYAT */}
+                    {showMhsModal && (
+                        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/80 backdrop-blur-sm overflow-y-auto">
+                            <div className="bg-white dark:bg-slate-800 rounded-3xl w-full max-w-2xl slide-up my-auto shadow-2xl border border-slate-100 dark:border-slate-700 flex flex-col max-h-[90vh]">
+                                <div className="p-6 sm:p-8 border-b dark:border-slate-700 flex items-center justify-between shrink-0">
+                                    <h3 className="font-bold text-xl flex items-center gap-2"><Icon name={isEditMhs ? "edit-3" : "user-plus"} className="text-brand-600"/> {isEditMhs ? 'Manajemen Data & Riwayat' : 'Tambah Mahasiswa Baru'}</h3>
+                                    <button onClick={()=>setShowMhsModal(false)} className="p-2 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-full"><Icon name="x" className="w-5 h-5"/></button>
+                                </div>
+                                
+                                <div className="p-6 sm:p-8 overflow-y-auto hide-scrollbar space-y-8">
+                                    <form id="formMhs" onSubmit={async (e) => {
+                                        e.preventDefault(); setIsLoading(true);
+                                        try { 
+                                            await callAPI('saveMahasiswa', { ...mhsForm, nim: String(mhsForm.nim), isEdit: isEditMhs, operator: user.nama }); 
+                                            window.addToast("Data Berhasil Disimpan", "success"); setShowMhsModal(false); 
+                                            await fetchData(); 
+                                        } catch(e){} finally { setIsLoading(false); }
+                                    }} className="space-y-4">
+                                        <div className="grid grid-cols-2 gap-4">
+                                            <div><label className="text-sm font-bold text-slate-600 dark:text-slate-300">Tahun Penerimaan</label><input type="number" required value={mhsForm.tahun||''} onChange={e=>setMhsForm({...mhsForm, tahun: e.target.value})} className="w-full mt-1.5 p-3 border dark:border-slate-700 rounded-xl dark:bg-slate-900 outline-none focus:ring-2 focus:ring-brand-500/50 font-bold text-brand-600" /></div>
+                                            <div><label className="text-sm font-bold text-slate-600 dark:text-slate-300">Nomor Induk (NIM)</label><input type="text" required disabled={isEditMhs} value={mhsForm.nim||''} onChange={e=>setMhsForm({...mhsForm, nim: e.target.value})} className="w-full mt-1.5 p-3 border dark:border-slate-700 rounded-xl dark:bg-slate-900 outline-none focus:ring-2 focus:ring-brand-500/50 disabled:bg-slate-50 disabled:text-slate-400" /></div>
+                                        </div>
+                                        <div><label className="text-sm font-bold text-slate-600 dark:text-slate-300">Nama Lengkap Sesuai KTP</label><input type="text" required value={mhsForm.nama||''} onChange={e=>setMhsForm({...mhsForm, nama: e.target.value})} className="w-full mt-1.5 p-3 border dark:border-slate-700 rounded-xl dark:bg-slate-900 outline-none focus:ring-2 focus:ring-brand-500/50" /></div>
+                                        <div><label className="text-sm font-bold text-slate-600 dark:text-slate-300">Fakultas Utama</label><input type="text" value={mhsForm.fakultas||''} onChange={e=>setMhsForm({...mhsForm, fakultas: e.target.value})} className="w-full mt-1.5 p-3 border dark:border-slate-700 rounded-xl dark:bg-slate-900 outline-none focus:ring-2 focus:ring-brand-500/50" /></div>
+                                        
+                                        <div className="p-4 bg-slate-50 dark:bg-slate-900 border dark:border-slate-700 rounded-2xl space-y-4">
+                                            <div><label className="text-sm font-bold text-slate-600 dark:text-slate-300">Program Studi 1 (Utama KIP)</label><input type="text" value={mhsForm.prodi||''} onChange={e=>setMhsForm({...mhsForm, prodi: e.target.value})} className="w-full mt-1.5 p-3 border dark:border-slate-700 rounded-xl bg-white dark:bg-slate-800 outline-none focus:ring-2 focus:ring-brand-500/50" /></div>
+                                            <div><label className="text-sm font-bold text-brand-600 dark:text-brand-400">Program Studi 2 (Khusus Double Degree)</label><input type="text" placeholder="Boleh dikosongkan jika bukan mahasiswa double degree" value={mhsForm.prodi2||''} onChange={e=>setMhsForm({...mhsForm, prodi2: e.target.value})} className="w-full mt-1.5 p-3 border border-brand-200 dark:border-brand-900 rounded-xl bg-brand-50/30 dark:bg-brand-900/10 outline-none focus:ring-2 focus:ring-brand-500/50 text-sm" /></div>
+                                        </div>
+                                        
+                                        {isEditMhs && (
+                                            <div className="pt-2">
+                                                <label className="text-sm font-bold text-slate-600 dark:text-slate-300">Status Berkas Saat Ini</label>
+                                                <select value={mhsForm.status} onChange={e=>setMhsForm({...mhsForm, status: e.target.value})} className="w-full mt-1.5 p-3 border dark:border-slate-700 rounded-xl dark:bg-slate-900 outline-none focus:ring-2 focus:ring-brand-500/50 font-bold">
+                                                    <option value="Pending">Menunggu Pengecekan (Pending)</option>
+                                                    <option value="Terverifikasi">Diterima (Terverifikasi)</option>
+                                                    <option value="Revisi">Ditolak / Butuh Perbaikan (Revisi)</option>
+                                                </select>
+                                            </div>
+                                        )}
+
+                                        {mhsForm.status === 'Revisi' && (
+                                            <div className="p-4 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-900 rounded-2xl slide-down">
+                                                <label className="text-sm font-bold text-red-700 dark:text-red-400 flex items-center gap-2"><Icon name="edit-2" className="w-4 h-4"/> Catatan Revisi Untuk Mahasiswa</label>
+                                                <textarea rows="3" placeholder="Tuliskan catatan revisi di sini..." value={mhsForm.catatan||''} onChange={e=>setMhsForm({...mhsForm, catatan: e.target.value})} className="w-full mt-2 p-3 bg-white dark:bg-slate-800 border border-red-200 dark:border-red-800 rounded-xl outline-none focus:ring-2 focus:ring-red-500/50 text-sm"></textarea>
+                                            </div>
+                                        )}
+                                    </form>
+
+                                    {/* SECTION RIWAYAT DI DALAM MODAL (KHUSUS EDIT MHS) */}
+                                    {isEditMhs && (
+                                        <div className="border-t dark:border-slate-700 pt-6">
+                                            <h4 className="font-bold text-slate-800 dark:text-white mb-4 flex items-center gap-2"><Icon name="clock" className="w-4 h-4 text-brand-500"/> Riwayat Pelaporan & Perubahan Status</h4>
+                                            <div className="space-y-3">
+                                                {histMhsData.map((h, i) => (
+                                                    <div key={i} className="flex gap-3 p-3 rounded-xl bg-slate-50 dark:bg-slate-900/50 border dark:border-slate-700/50">
+                                                        <div className="w-8 h-8 rounded-full bg-slate-200 dark:bg-slate-800 flex items-center justify-center shrink-0">
+                                                            <Icon name="info" className="w-4 h-4 text-slate-500"/>
+                                                        </div>
+                                                        <div className="flex-1 min-w-0">
+                                                            <div className="flex justify-between items-start">
+                                                                <p className="text-sm font-bold truncate text-slate-700 dark:text-slate-200">
+                                                                    {h.aksi}
+                                                                    {h.semester && h.semester !== '-' && <span className="ml-2 text-[10px] bg-indigo-100 text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-300 px-2 py-0.5 rounded-md border border-indigo-200 dark:border-indigo-800 align-middle inline-block">{h.semester}</span>}
+                                                                </p>
+                                                                <span className="text-[10px] text-slate-400 shrink-0">{h.tanggal}</span>
+                                                            </div>
+                                                            {h.catatan && h.catatan !== '-' && <p className="text-xs text-slate-500 mt-1 line-clamp-2">Catatan: {h.catatan}</p>}
+                                                            {h.file && <button onClick={()=>setPreviewUrl(h.file)} className="text-xs text-brand-600 font-bold mt-1.5 inline-block">Lihat Berkas</button>}
+                                                        </div>
+                                                    </div>
+                                                ))}
+                                                {histMhsData.length === 0 && <p className="text-center text-sm text-slate-400">Belum ada riwayat tercatat.</p>}
+                                            </div>
+                                        </div>
+                                    )}
+                                </div>
+                                
+                                <div className="p-6 sm:p-8 border-t dark:border-slate-700 bg-slate-50 dark:bg-slate-900 rounded-b-3xl shrink-0 flex gap-3">
+                                    <button type="button" onClick={()=>setShowMhsModal(false)} className="flex-1 py-3.5 bg-white dark:bg-slate-800 border dark:border-slate-700 rounded-xl font-bold hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors">Batal</button>
+                                    <button type="submit" form="formMhs" className="flex-1 py-3.5 bg-brand-600 hover:bg-brand-700 text-white rounded-xl font-bold transition-colors shadow-lg shadow-brand-500/30 flex justify-center items-center gap-2"><Icon name="save" className="w-5 h-5"/> Simpan Pembaruan</button>
+                                </div>
+                            </div>
+                        </div>
+                    )}
+
+                    {/* MODAL FORM USER */}
+                    {showUserModal && (
+                        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
+                            <div className="bg-white dark:bg-slate-800 p-6 sm:p-8 rounded-3xl w-full max-w-sm slide-up shadow-2xl border border-slate-100 dark:border-slate-700">
+                                <div className="flex justify-between items-center mb-6">
+                                    <h3 className="font-bold text-xl flex items-center gap-2"><Icon name="shield" className="text-purple-600"/> {isEditUser ? 'Edit Hak Akses' : 'Pengguna Baru'}</h3>
+                                    <button onClick={()=>setShowUserModal(false)} className="p-2 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-full"><Icon name="x" className="w-5 h-5"/></button>
+                                </div>
+                                <form onSubmit={async (e) => {
+                                    e.preventDefault(); setIsLoading(true);
+                                    try { 
+                                        await callAPI('saveUser', { ...userForm, username: String(userForm.username), isEdit: isEditUser }); 
+                                        window.addToast("Pengguna Disimpan", "success"); setShowUserModal(false); 
+                                        await fetchData(); 
+                                    } catch(e){} finally { setIsLoading(false); }
+                                }} className="space-y-5">
+                                    <div><label className="text-sm font-bold text-slate-600 dark:text-slate-300">Username Login</label><input type="text" required value={userForm.username||''} onChange={e=>setUserForm({...userForm, username: e.target.value})} className="w-full mt-1.5 p-3 border dark:border-slate-700 rounded-xl dark:bg-slate-900 outline-none focus:ring-2 focus:ring-brand-500/50" /></div>
+                                    <div><label className="text-sm font-bold text-slate-600 dark:text-slate-300">Nama Lengkap Tampilan</label><input type="text" required value={userForm.nama||''} onChange={e=>setUserForm({...userForm, nama: e.target.value})} className="w-full mt-1.5 p-3 border dark:border-slate-700 rounded-xl dark:bg-slate-900 outline-none focus:ring-2 focus:ring-brand-500/50" /></div>
+                                    <div><label className="text-sm font-bold text-slate-600 dark:text-slate-300">Password Akses</label><input type="text" placeholder="***" required={!isEditUser} value={userForm.password||''} onChange={e=>setUserForm({...userForm, password: e.target.value})} className="w-full mt-1.5 p-3 border dark:border-slate-700 rounded-xl dark:bg-slate-900 outline-none focus:ring-2 focus:ring-brand-500/50 font-mono" /></div>
+                                    <div>
+                                        <label className="text-sm font-bold text-slate-600 dark:text-slate-300">Tingkat Hak Akses (Role)</label>
+                                        <select value={userForm.role} onChange={e=>setUserForm({...userForm, role: e.target.value})} className="w-full mt-1.5 p-3 border dark:border-slate-700 rounded-xl dark:bg-slate-900 outline-none focus:ring-2 focus:ring-brand-500/50 font-bold">
+                                            <option value="verifikator">Verifikator Reguler</option>
+                                            <option value="admin">Administrator Penuh</option>
+                                        </select>
+                                    </div>
+                                    <div className="flex gap-3 pt-4 border-t dark:border-slate-700">
+                                        <button type="submit" className="w-full py-3.5 bg-brand-600 hover:bg-brand-700 text-white rounded-xl font-bold transition-colors shadow-lg shadow-brand-500/30">Simpan Pengguna</button>
+                                    </div>
+                                </form>
+                            </div>
+                        </div>
+                    )}
+                </div>
+            );
+        };
+
+        const App = () => {
+            const [user, setUser] = useState(null);
+            const [isDark, setIsDark] = useState(false);
+            const [isLoading, setIsLoading] = useState(true);
+            const [activeTab, setActiveTab] = useState('laporan');
+            const [appSettings, setAppSettings] = useState({ title: 'PORTAL KIP', logoUrl: '', driveUrl: '#', portal_status: 'open', use_schedule: 'false', schedule_start: '', schedule_end: '' });
+            const [formSettings, setFormSettings] = useState({ form_nama: 'true', form_email: 'true', form_no_hp: 'true', form_jk: 'true', form_alamat: 'true', form_file: 'true', show_prodi1: 'true', show_prodi2: 'true' });
+            
+            const [loginForm, setLoginForm] = useState({ username: '', password: '' });
+            const [requirePassword, setRequirePassword] = useState(false);
+            const [isLoggingIn, setIsLoggingIn] = useState(false);
+
+            useEffect(() => { 
+                if(isDark) document.documentElement.classList.add('dark');
+                else document.documentElement.classList.remove('dark');
+            }, [isDark]);
+
+            useEffect(() => {
+                const init = async () => {
+                    try {
+                        const res = await callAPI('getInit');
+                        if (res.data) {
+                            setAppSettings({ 
+                                title: res.data.title || 'PORTAL KIP', 
+                                logoUrl: res.data.logoUrl || '', 
+                                driveUrl: res.data.driveUrl || '#', 
+                                link_drive: res.data.link_drive || '',
+                                portal_status: res.data.portal_status || 'open',
+                                use_schedule: res.data.use_schedule || 'false',
+                                schedule_start: res.data.schedule_start || '',
+                                schedule_end: res.data.schedule_end || ''
+                            });
+                            
+                            const parseBoolStr = (val, defaultVal) => { if (val === undefined || val === null || val === '') return defaultVal; return String(val).toLowerCase(); };
+
+                            setFormSettings({ 
+                                form_nama: parseBoolStr(res.data.form_nama, 'true'), form_email: parseBoolStr(res.data.form_email, 'true'), 
+                                form_no_hp: parseBoolStr(res.data.form_no_hp, 'true'), form_jk: parseBoolStr(res.data.form_jk, 'true'), 
+                                form_alamat: parseBoolStr(res.data.form_alamat, 'true'), form_file: parseBoolStr(res.data.form_file, 'true'),
+                                show_prodi1: parseBoolStr(res.data.show_prodi1, 'true'), show_prodi2: parseBoolStr(res.data.show_prodi2, 'true')
+                            });
+                        }
+                    } catch(e) {} finally { setIsLoading(false); }
+                };
+                init();
+            }, []);
+
+            const handleLogin = async (e) => {
+                e.preventDefault();
+                setIsLoggingIn(true);
+                try {
+                    const res = await callAPI('login', loginForm);
+                    if (res.status === 'require_password') {
+                        setRequirePassword(true);
+                        window.addToast(`Halo ${res.role}, silakan masukkan sandi Anda`, "info");
+                    } else if (res.status === 'success') {
+                        setUser(res.data);
+                        if(res.data.role === 'mahasiswa') setActiveTab('profil');
+                        else setActiveTab('laporan');
+                        window.addToast(`Selamat Datang, ${res.data.nama}`, "success");
+                    }
+                } catch(e) {} finally { setIsLoggingIn(false); }
+            };
+
+            if (isLoading) return <FullPageLoader />;
+
+            if(user) {
+                return (
+                    <DashboardLayout user={user} activeTab={activeTab} setActiveTab={setActiveTab} onLogout={() => {setUser(null); setLoginForm({username:'', password:''}); setRequirePassword(false);}} toggleTheme={() => setIsDark(!isDark)} isDark={isDark} appSettings={appSettings}>
+                        {user.role === 'mahasiswa' && <MahasiswaView user={user} activeTab={activeTab} setUser={setUser} formSettings={formSettings} appSettings={appSettings} />}
+                        {(user.role === 'verifikator' || user.role === 'admin') && (
+                            <VerifikatorView user={user} activeTab={activeTab} setActiveTab={setActiveTab} formSettings={formSettings} setFormSettings={setFormSettings} appSettings={appSettings} setAppSettings={setAppSettings} onUpdateUser={(newData) => setUser({...user, ...newData})} />
+                        )}
+                    </DashboardLayout>
+                );
+            }
+
+            return (
+                <div className="min-h-screen flex items-center justify-center p-4 bg-slate-50 dark:bg-slate-900 transition-colors relative overflow-hidden">
+                    <button onClick={() => setIsDark(!isDark)} className="absolute top-6 right-6 p-3 rounded-full glass text-slate-600 dark:text-slate-300 z-10 shadow-sm"><Icon name={isDark ? "sun" : "moon"} className="w-5 h-5" /></button>
+                    
+                    {/* Background Ornaments */}
+                    <div className="absolute top-[-10%] left-[-10%] w-96 h-96 bg-brand-400/20 rounded-full blur-3xl pointer-events-none"></div>
+                    <div className="absolute bottom-[-10%] right-[-10%] w-96 h-96 bg-purple-400/20 rounded-full blur-3xl pointer-events-none"></div>
+
+                    <div className="w-full max-w-md glass rounded-3xl p-8 sm:p-10 shadow-2xl relative z-10 fade-in border border-slate-200/50 dark:border-slate-800/50">
+                        <div className="text-center mb-10">
+                            {appSettings.logoUrl ? <img src={formatImgUrl(appSettings.logoUrl)} className="w-24 h-24 object-contain mx-auto mb-6 drop-shadow-md rounded-2xl bg-white/60 dark:bg-slate-800/60 p-2 backdrop-blur-sm border border-slate-200 dark:border-slate-700" onError={(e) => { e.target.onerror = null; e.target.src = 'https://dummyimage.com/150x150/e2e8f0/64748b.png&text=Logo'; }} /> : <div className="w-20 h-20 bg-gradient-to-br from-brand-500 to-brand-700 rounded-3xl flex items-center justify-center text-white mx-auto shadow-xl mb-6"><Icon name="graduation-cap" className="w-10 h-10" /></div>}
+                            <h1 className="text-2xl font-black text-slate-800 dark:text-white tracking-tight">{appSettings.title}</h1>
+                            <p className="text-sm text-slate-500 font-medium mt-2">Sistem Verifikasi Berkas Terpadu</p>
+                        </div>
+                        <form onSubmit={handleLogin} className="space-y-5">
+                            <div>
+                                <label className="block text-sm font-bold mb-2 dark:text-slate-300">Username / NIM</label>
+                                <input type="text" required value={loginForm.username} onChange={e => {setLoginForm({...loginForm, username: e.target.value}); setRequirePassword(false);}} className="w-full p-3.5 border-2 border-slate-200 dark:border-slate-700 rounded-xl dark:bg-slate-900/50 dark:text-white outline-none focus:border-brand-500 focus:ring-4 focus:ring-brand-500/20 transition-all font-medium" />
+                            </div>
+                            {requirePassword && (
+                                <div className="slide-down">
+                                    <label className="block text-sm font-bold mb-2 dark:text-slate-300">Kata Sandi</label>
+                                    <input type="password" required value={loginForm.password} onChange={e => setLoginForm({...loginForm, password: e.target.value})} className="w-full p-3.5 border-2 border-slate-200 dark:border-slate-700 rounded-xl dark:bg-slate-900/50 dark:text-white outline-none focus:border-brand-500 focus:ring-4 focus:ring-brand-500/20 transition-all font-mono" />
+                                </div>
+                            )}
+                            <button type="submit" disabled={isLoggingIn} className="w-full py-4 mt-4 bg-brand-600 text-white rounded-xl font-black text-lg flex justify-center items-center gap-2 hover:bg-brand-700 hover:shadow-xl hover:shadow-brand-500/30 transition-all active:scale-[0.98]">
+                                {isLoggingIn ? <div className="loader w-6 h-6 border-2"></div> : <><Icon name="log-in" className="w-5 h-5" /> {requirePassword ? 'Masuk Sekarang' : 'Lanjutkan'}</>}
+                            </button>
+                        </form>
+                    </div>
+                </div>
+            );
+        };
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
